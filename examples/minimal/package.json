@@ -1,0 +1,16 @@
+{
+  "name": "@veilgate/example-minimal",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A runnable Veilgate example: password demo, self-hosted login panel, and a protected static page.",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/server.js"
+  },
+  "dependencies": {
+    "@veilgate/auth": "workspace:*",
+    "@veilgate/core": "workspace:*",
+    "@veilgate/resources-flat": "workspace:*"
+  }
+}

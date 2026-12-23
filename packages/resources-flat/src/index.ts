@@ -45,6 +45,11 @@ export interface FlatFilesModuleOptions {
   mount?: string;
   /** Object-key prefix, e.g. `files/`. Must not enter `_auth/`. */
   keyPrefix?: string;
+  /**
+   * Optional file name served for directory paths, e.g. `index.html`.
+   * Without it, a URL that does not name a file is a 404.
+   */
+  indexFile?: string;
   contentTypes?: Readonly<Record<string, string>>;
 }
 
@@ -56,11 +61,30 @@ function normaliseKeyPrefix(prefix: string): string {
   return prefix.endsWith('/') ? prefix : `${prefix}/`;
 }
 
+function normaliseIndexFile(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  if (
+    typeof value !== 'string' ||
+    value.length === 0 ||
+    value.length > 255 ||
+    value === '.' ||
+    value === '..' ||
+    value.includes('/') ||
+    value.includes('\\') ||
+    value.includes('\0') ||
+    /[\u0000-\u001f\u007f]/.test(value)
+  ) {
+    throw new Error('FlatFilesModule indexFile must be a single safe file name');
+  }
+  return value;
+}
+
 export class FlatFilesModule implements ResourceModule {
   readonly name: string;
   readonly mounts: readonly string[];
   private readonly mountSegments: readonly string[];
   private readonly keyPrefix: string;
+  private readonly indexFile: string | undefined;
   private readonly contentTypes: Readonly<Record<string, string>>;
 
   constructor(options: FlatFilesModuleOptions = {}) {
@@ -75,6 +99,7 @@ export class FlatFilesModule implements ResourceModule {
       throw new Error('FlatFilesModule mount may not claim the reserved _auth namespace');
     }
     this.keyPrefix = normaliseKeyPrefix(options.keyPrefix ?? 'files/');
+    this.indexFile = normaliseIndexFile(options.indexFile);
     assertResourceKey(`${this.keyPrefix}probe`);
     this.contentTypes = { ...DEFAULT_CONTENT_TYPES, ...(options.contentTypes ?? {}) };
   }
@@ -90,9 +115,16 @@ export class FlatFilesModule implements ResourceModule {
     for (let i = 0; i < this.mountSegments.length; i += 1) {
       if (decoded.segments[i] !== this.mountSegments[i]) return { kind: 'not-found' };
     }
-    const rest = decoded.segments.slice(this.mountSegments.length);
+    let rest = decoded.segments.slice(this.mountSegments.length);
+    if (rest.length === 0 || (decoded.trailingSlash && rest.length > 0)) {
+      if (this.indexFile === undefined) {
+        // No directory listing: only an explicitly configured index can stand
+        // in for a directory request.
+        return { kind: 'not-found' };
+      }
+      rest = [...rest, this.indexFile];
+    }
     if (rest.length === 0) {
-      // No directory index or listing in the baseline module.
       return { kind: 'not-found' };
     }
     const key = `${this.keyPrefix}${rest.join('/')}`;

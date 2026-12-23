@@ -130,6 +130,49 @@ describe('FlatFilesModule', () => {
     expect(await response.text()).toBe('root');
   });
 
+  it('serves a configured index file for directory requests', async () => {
+    const store = new MemoryObjectStore({
+      initial: {
+        'site/index.html': { body: 'root index', contentType: 'text/html; charset=utf-8' },
+        'site/sub/index.html': { body: 'sub index', contentType: 'text/html; charset=utf-8' },
+        'site/sub/page.txt': { body: 'page', contentType: 'text/plain; charset=utf-8' }
+      }
+    });
+    const module = new FlatFilesModule({
+      mount: '/',
+      keyPrefix: 'site/',
+      indexFile: 'index.html'
+    });
+    const config = makeConfig();
+    const keys = await makeKeys();
+    const ctx = makeContext({
+      config,
+      store,
+      verifyKeys: [keys.publicSpki],
+      modules: [module]
+    });
+    const cookie = await makeCookie(keys, config);
+
+    const root = await handle(request('/', cookie), ctx);
+    expect(root.status).toBe(200);
+    expect(await root.text()).toBe('root index');
+    expect(root.headers.get('content-type')).toBe('text/html; charset=utf-8');
+
+    const sub = await handle(request('/sub/', cookie), ctx);
+    expect(sub.status).toBe(200);
+    expect(await sub.text()).toBe('sub index');
+
+    const page = await handle(request('/sub/page.txt', cookie), ctx);
+    expect(page.status).toBe(200);
+    expect(await page.text()).toBe('page');
+  });
+
+  it('validates the configured index file', () => {
+    for (const indexFile of ['', '.', '..', '../index.html', 'a/b.html', 'a\\b.html', 'a\0b']) {
+      expect(() => new FlatFilesModule({ indexFile })).toThrow();
+    }
+  });
+
   it('refuses _auth mounts/prefixes and router configuration that claims auth', () => {
     expect(() => new FlatFilesModule({ keyPrefix: '_auth/' })).toThrow();
     expect(() => new FlatFilesModule({ keyPrefix: '_AUTH/' })).toThrow();

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>受保护的页面 · Veilgate 最小示例</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <main class="page">
+      <p class="eyebrow">已通过 Veilgate 门禁</p>
+      <h1>这是一个受保护的页面</h1>
+      <p class="lead">
+        你现在能看到这段文字，说明浏览器带有一个有效的 Veilgate 会话 Cookie。
+        注销或清除 Cookie 后再访问 <code>/</code>，这里会变回固定的 404。
+      </p>
+
+      <div class="card">
+        <h2>想换成你自己的网页？</h2>
+        <p>
+          编辑 <code>examples/minimal/site/index.html</code>（以及同目录下的
+          CSS 或其他文件），然后重启示例即可。这个目录中的文件会由
+          <code>FlatFilesModule</code> 在登录后提供：
+          <code>/</code> 对应 <code>site/index.html</code>。
+        </p>
+        <p>
+          <a href="/_auth/">打开认证面板 / 退出登录</a>
+        </p>
+      </div>
+    </main>
+  </body>
+</html>

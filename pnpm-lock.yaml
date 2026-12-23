@@ -195,6 +195,18 @@ importers:
         specifier: ^3.2.4
         version: 3.2.7(@types/node@24.19.5)
 
+  examples/minimal:
+    dependencies:
+      '@veilgate/auth':
+        specifier: workspace:*
+        version: link:../../packages/auth
+      '@veilgate/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@veilgate/resources-flat':
+        specifier: workspace:*
+        version: link:../../packages/resources-flat
+
   packages/auth:
     dependencies:
       '@veilgate/core':

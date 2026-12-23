@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>登录 · Veilgate 最小示例</title>
+    <link rel="stylesheet" href="/_auth/style.css" />
+  </head>
+  <body>
+    <main class="page">
+      <p class="eyebrow">Veilgate 最小示例</p>
+      <h1>认证面板</h1>
+      <p class="subtitle">
+        这是 <code>examples/minimal</code> 自带的最小面板。它只负责把演示密码提交给
+        <code>/_auth/verify</code>。
+      </p>
+
+      <p id="message" class="notice" role="status" aria-live="polite" hidden></p>
+
+      <form id="login-form" class="card">
+        <label for="password">演示密码</label>
+        <input
+          id="password"
+          name="password"
+          type="password"
+          autocomplete="current-password"
+          required
+          autofocus
+        />
+        <div class="actions">
+          <button id="login-button" class="button primary" type="submit">登录</button>
+        </div>
+      </form>
+
+      <section id="success" class="card" hidden>
+        <h2>已登录</h2>
+        <p>会话 Cookie 已经写入。本页面不会自动跳转，请点击下方链接进入受保护内容。</p>
+        <p><a id="continue-link" class="button primary" href="/">返回受保护页面</a></p>
+      </section>
+
+      <section class="card">
+        <h2>退出</h2>
+        <p class="hint">退出会清除当前站点的会话 Cookie；之后访问受保护路径会再次得到 404。</p>
+        <div class="actions">
+          <button id="logout-button" class="button" type="button">注销当前会话</button>
+        </div>
+      </section>
+
+      <p><a href="/">返回受保护主页</a></p>
+      <p class="note">
+        这是本地演示密码，不是生产登录方式。要换成真实登录，请把本文件、<code>app.js</code> 和
+        <code>src/login.ts</code> 一起替换。
+      </p>
+    </main>
+    <script type="module" src="/_auth/app.js"></script>
+  </body>
+</html>
