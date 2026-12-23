@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Veilgate 认证面板</title>
+    <link rel="stylesheet" href="/_auth/style.css" />
+  </head>
+  <body>
+    <noscript>
+      <p class="notice notice-error">
+        本面板需要 JavaScript：私钥保存在 IndexedDB 中，登录签名由 WebCrypto 在本地完成。
+      </p>
+    </noscript>
+    <header class="page-header">
+      <h1>Veilgate 认证面板</h1>
+      <p class="subtitle"><code id="auth-host-label"></code> · 管理本机 Ed25519 私钥与登录凭证</p>
+    </header>
+    <main id="main" class="page" aria-busy="false">
+      <div class="messages">
+        <p id="support-message" class="notice notice-error" hidden></p>
+        <p id="error-message" class="notice notice-error" role="alert" aria-live="assertive" hidden></p>
+        <p id="status-message" class="notice notice-info" role="status" aria-live="polite" hidden></p>
+      </div>
+
+      <section class="card">
+        <h2>当前身份</h2>
+        <dl class="kv">
+          <div class="kv-row"><dt>本地私钥</dt><dd id="key-state">尚未导入</dd></div>
+          <div class="kv-row"><dt>证书主体 <code>sub</code></dt><dd id="identity-sub">—</dd></div>
+          <div class="kv-row"><dt>序列号 <code>jti</code></dt><dd id="identity-jti">—</dd></div>
+          <div class="kv-row"><dt>证书到期</dt><dd id="identity-exp">—</dd></div>
+          <div class="kv-row"><dt>证书与私钥</dt><dd id="identity-match">—</dd></div>
+        </dl>
+        <p class="hint">
+          以上字段来自证书载荷的本地解析，<strong>仅本地解析，非验证</strong>；签名、有效期与吊销状态只由认证服务检查。
+        </p>
+      </section>
+
+      <section class="card">
+        <h2>我的公钥</h2>
+        <div class="copy-row">
+          <output class="mono" id="public-key-output">—</output>
+          <button type="button" class="btn" id="btn-copy-public-key">复制公钥</button>
+        </div>
+        <p class="hint">公钥为原始 Ed25519 公钥的 base64url 编码（32 字节），请通过安全渠道交给管理员签发证书。</p>
+      </section>
+
+      <section class="card">
+        <h2>导入私钥（PKCS#8 PEM）</h2>
+        <label for="private-key-input">粘贴未加密的 Ed25519 PKCS#8 私钥</label>
+        <textarea id="private-key-input" class="mono" rows="5" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+        <div class="btn-row">
+          <button type="button" class="btn btn-primary" id="btn-import-key">导入私钥</button>
+          <button type="button" class="btn" id="btn-generate">生成新密钥对</button>
+          <button type="button" class="btn btn-quiet" id="btn-clear-key">清空输入</button>
+        </div>
+        <p class="hint">私钥以<strong>不可导出</strong>的 CryptoKey 存入本域 IndexedDB，不写入 localStorage，不发送到网络。</p>
+      </section>
+
+      <section class="card">
+        <h2>导入证书</h2>
+        <label for="certificate-input">粘贴 CBL 证书字符串</label>
+        <textarea id="certificate-input" class="mono" rows="4" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+        <div class="btn-row">
+          <button type="button" class="btn btn-primary" id="btn-import-cert">导入证书</button>
+          <button type="button" class="btn btn-quiet" id="btn-clear-cert">清空输入</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>登录</h2>
+        <div class="btn-row">
+          <button type="button" class="btn btn-primary" id="btn-login" disabled>登录 / 刷新登录</button>
+          <button type="button" class="btn btn-danger" id="btn-logout">注销认证服务</button>
+          <a class="btn btn-secondary" id="back-to-site" href="#" rel="noopener noreferrer">返回主站</a>
+        </div>
+        <p class="hint" id="login-hint"></p>
+        <div id="handoff-box" hidden>
+          <p>认证服务已生成一次性登录码，请由你点击下面的链接完成主站会话交接（本页面不会自动跳转）：</p>
+          <p><a id="handoff-link" href="#" rel="noopener noreferrer">完成主站登录</a></p>
+        </div>
+        <p class="hint">
+          登录只由你主动点击触发。会话 Cookie 为 HttpOnly，本页面脚本读不到它；登录是否成功以主站访问结果为准。
+        </p>
+      </section>
+    </main>
+    <footer class="page-footer">
+      <p>Veilgate 认证模块 · <code>/_auth/*</code> 由认证子系统自托管</p>
+    </footer>
+    <script src="/_auth/config.js"></script>
+    <script type="module" src="/_auth/app.js"></script>
+  </body>
+</html>

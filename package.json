@@ -1,0 +1,23 @@
+{
+  "name": "veilgate",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Veilgate — an authenticated gate for protected resources with a byte-identical 404 veil.",
+  "engines": {
+    "node": ">=20"
+  },
+  "packageManager": "pnpm@12.29.0",
+  "scripts": {
+    "build": "pnpm -r build",
+    "test": "pnpm build && vitest run",
+    "test:unit": "vitest run",
+    "typecheck": "pnpm -r build",
+    "clean": "rm -rf packages/*/dist packages/*/tsconfig.tsbuildinfo"
+  },
+  "devDependencies": {
+    "@types/node": "^24.7.0",
+    "typescript": "^5.9.2",
+    "vitest": "^3.2.4"
+  }
+}
