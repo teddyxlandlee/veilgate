@@ -1,4 +1,4 @@
-/** CBL certificate (JWS `typ: CBL-CERT`) issuance and verification. */
+/** Veilgate certificate (JWS `typ: VEILGATE-CERT`) issuance and verification. */
 
 import {
   fromBase64Url,
@@ -10,12 +10,12 @@ import {
   type KeyMaterial
 } from '@veilgate/core';
 
-export const CBL_CERT_TYP = 'CBL-CERT';
-export const CBL_CERT_ALG = 'EdDSA';
-export const CBL_CERT_ISSUER = 'cbl-ca';
+export const VEILGATE_CERT_TYP = 'VEILGATE-CERT';
+export const VEILGATE_CERT_ALG = 'EdDSA';
+export const VEILGATE_CERT_ISSUER = 'veilgate-ca';
 const JTI_BYTES = 8;
 
-export interface CblCertPayload {
+export interface VeilgateCertPayload {
   sub: string;
   pub: string;
   iat: number;
@@ -25,11 +25,11 @@ export interface CblCertPayload {
   [key: string]: unknown;
 }
 
-export interface CblCertificate extends CblCertPayload {
+export interface VeilgateCertificate extends VeilgateCertPayload {
   raw: string;
 }
 
-export type CblCertFailureCode =
+export type VeilgateCertFailureCode =
   | 'malformed'
   | 'bad-signature'
   | 'expired'
@@ -38,11 +38,11 @@ export type CblCertFailureCode =
   | 'issuer'
   | 'pub';
 
-export class CblCertError extends Error {
-  readonly code: CblCertFailureCode;
-  constructor(code: CblCertFailureCode, message: string) {
+export class VeilgateCertError extends Error {
+  readonly code: VeilgateCertFailureCode;
+  constructor(code: VeilgateCertFailureCode, message: string) {
     super(message);
-    this.name = 'CblCertError';
+    this.name = 'VeilgateCertError';
     this.code = code;
   }
 }
@@ -73,40 +73,40 @@ export interface IssueCertificateOptions {
   random?: (length: number) => Uint8Array;
 }
 
-export async function issueCblCertificate(
+export async function issueVeilgateCertificate(
   caSigningKey: KeyMaterial,
   options: IssueCertificateOptions
-): Promise<CblCertificate> {
+): Promise<VeilgateCertificate> {
   const sub = options.sub?.trim();
   if (!sub || sub.length > 200) {
-    throw new CblCertError('malformed', 'sub must be a non-empty string of at most 200 characters');
+    throw new VeilgateCertError('malformed', 'sub must be a non-empty string of at most 200 characters');
   }
   const pubBytes =
     typeof options.pub === 'string'
       ? fromBase64Url(options.pub, 'holder public key')
       : options.pub;
   if (pubBytes.length !== 32) {
-    throw new CblCertError('pub', 'holder public key must be 32 bytes');
+    throw new VeilgateCertError('pub', 'holder public key must be 32 bytes');
   }
   const now = options.now ?? Math.floor(Date.now() / 1000);
   const iat = options.iat ?? now;
   const ttl = options.ttlSeconds ?? Math.round((options.days ?? 90) * 86400);
   if (!Number.isFinite(ttl) || ttl <= 0) {
-    throw new CblCertError('malformed', 'certificate lifetime must be positive');
+    throw new VeilgateCertError('malformed', 'certificate lifetime must be positive');
   }
   const jti = options.jti ?? jtiFromRandom(options.random ?? randomBytes);
   if (!/^[0-9a-f]{16}$/.test(jti)) {
-    throw new CblCertError('malformed', 'jti must be 16 lowercase hex characters');
+    throw new VeilgateCertError('malformed', 'jti must be 16 lowercase hex characters');
   }
-  const payload: CblCertPayload = {
+  const payload: VeilgateCertPayload = {
     sub,
     pub: toBase64Url(pubBytes),
     iat,
     exp: iat + ttl,
     jti,
-    iss: options.iss ?? CBL_CERT_ISSUER
+    iss: options.iss ?? VEILGATE_CERT_ISSUER
   };
-  const raw = await encodeJws({ alg: CBL_CERT_ALG, typ: CBL_CERT_TYP }, payload, caSigningKey);
+  const raw = await encodeJws({ alg: VEILGATE_CERT_ALG, typ: VEILGATE_CERT_TYP }, payload, caSigningKey);
   return { ...payload, raw };
 }
 
@@ -133,87 +133,87 @@ export interface VerifiedCertificate {
  * Verify signature, lifetime, payload shape, and optionally revocation and
  * issuer. The gate never calls this: only the auth-side login adapter does.
  */
-export async function verifyCblCertificate(
+export async function verifyVeilgateCertificate(
   certificate: string,
   caPublicKey: KeyMaterial,
   options: VerifyCertificateOptions = {}
 ): Promise<VerifiedCertificate> {
   let parts;
   try {
-    parts = await verifyJws<{ alg: string; typ?: string }, CblCertPayload>(
+    parts = await verifyJws<{ alg: string; typ?: string }, VeilgateCertPayload>(
       certificate,
       caPublicKey,
-      { alg: CBL_CERT_ALG, typ: CBL_CERT_TYP }
+      { alg: VEILGATE_CERT_ALG, typ: VEILGATE_CERT_TYP }
     );
   } catch (error) {
     if (error instanceof JwsError) {
-      const code: CblCertFailureCode =
+      const code: VeilgateCertFailureCode =
         error.code === 'bad-signature' ? 'bad-signature' : 'malformed';
-      throw new CblCertError(code, `certificate rejected: ${error.message}`);
+      throw new VeilgateCertError(code, `certificate rejected: ${error.message}`);
     }
-    throw new CblCertError('malformed', `certificate rejected: ${(error as Error).message}`);
+    throw new VeilgateCertError('malformed', `certificate rejected: ${(error as Error).message}`);
   }
   const payload = parts.payload;
   if (typeof payload !== 'object' || payload === null) {
-    throw new CblCertError('malformed', 'certificate payload must be a JSON object');
+    throw new VeilgateCertError('malformed', 'certificate payload must be a JSON object');
   }
   const { sub, pub, iat, exp, jti, iss } = payload;
   if (typeof sub !== 'string' || sub.length === 0) {
-    throw new CblCertError('malformed', 'certificate has no valid sub');
+    throw new VeilgateCertError('malformed', 'certificate has no valid sub');
   }
   if (typeof pub !== 'string') {
-    throw new CblCertError('malformed', 'certificate has no pub');
+    throw new VeilgateCertError('malformed', 'certificate has no pub');
   }
   if (!Number.isInteger(iat) || !Number.isInteger(exp)) {
-    throw new CblCertError('malformed', 'certificate iat/exp must be integer seconds');
+    throw new VeilgateCertError('malformed', 'certificate iat/exp must be integer seconds');
   }
   if (typeof jti !== 'string' || jti.length === 0) {
-    throw new CblCertError('malformed', 'certificate has no jti');
+    throw new VeilgateCertError('malformed', 'certificate has no jti');
   }
   if (typeof iss !== 'string' || iss.length === 0) {
-    throw new CblCertError('malformed', 'certificate has no iss');
+    throw new VeilgateCertError('malformed', 'certificate has no iss');
   }
 
   const now = options.now ?? Math.floor(Date.now() / 1000);
   const skew = options.clockSkewSeconds ?? 300;
   if (exp < now) {
-    throw new CblCertError('expired', 'certificate expired');
+    throw new VeilgateCertError('expired', 'certificate expired');
   }
   if (iat > now + skew) {
-    throw new CblCertError('not-yet-valid', 'certificate is not valid yet');
+    throw new VeilgateCertError('not-yet-valid', 'certificate is not valid yet');
   }
   if (options.iss !== undefined && options.iss !== null && iss !== options.iss) {
-    throw new CblCertError('issuer', 'certificate issuer is not trusted');
+    throw new VeilgateCertError('issuer', 'certificate issuer is not trusted');
   }
   if (options.revoked) {
     for (const revokedJti of options.revoked) {
-      if (revokedJti === jti) throw new CblCertError('revoked', 'certificate has been revoked');
+      if (revokedJti === jti) throw new VeilgateCertError('revoked', 'certificate has been revoked');
     }
   }
   let pubBytes: Uint8Array;
   try {
     pubBytes = fromBase64Url(pub, 'certificate pub');
   } catch {
-    throw new CblCertError('pub', 'certificate pub is not valid base64url');
+    throw new VeilgateCertError('pub', 'certificate pub is not valid base64url');
   }
   if (pubBytes.length !== 32) {
-    throw new CblCertError('pub', 'certificate pub must decode to 32 bytes');
+    throw new VeilgateCertError('pub', 'certificate pub must decode to 32 bytes');
   }
   return { sub, pub, pubBytes, iat, exp, jti, iss, raw: certificate.trim() };
 }
 
-export function decodeCblCertificate(certificate: string): CblCertPayload {
+export function decodeVeilgateCertificate(certificate: string): VeilgateCertPayload {
   const parts = certificate.trim().split('.');
-  if (parts.length !== 3) throw new CblCertError('malformed', 'not a compact JWS');
+  if (parts.length !== 3) throw new VeilgateCertError('malformed', 'not a compact JWS');
   let text: string;
   try {
     text = utf8Decode(fromBase64Url(parts[1] as string, 'certificate payload'));
   } catch (error) {
-    throw new CblCertError('malformed', `certificate payload is not decodable: ${(error as Error).message}`);
+    throw new VeilgateCertError('malformed', `certificate payload is not decodable: ${(error as Error).message}`);
   }
   try {
-    return JSON.parse(text) as CblCertPayload;
+    return JSON.parse(text) as VeilgateCertPayload;
   } catch {
-    throw new CblCertError('malformed', 'certificate payload is not JSON');
+    throw new VeilgateCertError('malformed', 'certificate payload is not JSON');
   }
 }

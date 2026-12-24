@@ -1,4 +1,4 @@
-/** CBL certificate login adapter with revocation lookup and fail-closed policy. */
+/** Veilgate certificate login adapter with revocation lookup and fail-closed policy. */
 
 import {
   ObjectNotFoundError,
@@ -16,17 +16,17 @@ import {
   type LoginPrincipal
 } from '@veilgate/auth';
 import {
-  CblCertError,
-  verifyCblCertificate,
+  VeilgateCertError,
+  verifyVeilgateCertificate,
   type VerifiedCertificate
 } from './cert.js';
 
-export const CBL_LOGIN_METHOD = 'cbl-certificate';
+export const VEILGATE_CERT_LOGIN_METHOD = 'veilgate-certificate';
 export const DEFAULT_REVOKED_KEY = '_auth/revoked.json';
 export const DEFAULT_REVOKED_TTL_SECONDS = 300;
 export const DEFAULT_TIMESTAMP_TOLERANCE_SECONDS = 30;
 
-export interface CblLoginOptions {
+export interface VeilgateCertLoginOptions {
   /** CA public key: CryptoKey, PEM, base64(PEM), raw 32 bytes, or SPKI DER. */
   caPublicKey: KeyMaterial;
   revokedKey?: string;
@@ -89,7 +89,7 @@ async function verifyHolderProof(
   }
 }
 
-export class CblCertificateLoginMethod implements LoginMethod {
+export class VeilgateCertificateLoginMethod implements LoginMethod {
   readonly credentialCustody = 'origin-local-reusable-secret' as const;
   private readonly caPublicKey: KeyMaterial;
   private readonly revokedKey: string;
@@ -100,7 +100,7 @@ export class CblCertificateLoginMethod implements LoginMethod {
   private readonly revocationCheck: boolean;
   private revokedCache: RevokedCache | undefined;
 
-  constructor(options: CblLoginOptions) {
+  constructor(options: VeilgateCertLoginOptions) {
     this.caPublicKey = options.caPublicKey;
     this.revokedKey = options.revokedKey ?? DEFAULT_REVOKED_KEY;
     this.revokedTtlSeconds = options.revokedTtlSeconds ?? DEFAULT_REVOKED_TTL_SECONDS;
@@ -170,18 +170,18 @@ export class CblCertificateLoginMethod implements LoginMethod {
 
     let certificate: VerifiedCertificate;
     try {
-      certificate = await verifyCblCertificate(certificateRaw, this.caPublicKey, {
+      certificate = await verifyVeilgateCertificate(certificateRaw, this.caPublicKey, {
         now: ctx.now,
         clockSkewSeconds: this.clockSkewSeconds,
         iss: this.expectedIssuer
       });
     } catch (error) {
       const code =
-        error instanceof CblCertError && error.code === 'expired'
+        error instanceof VeilgateCertError && error.code === 'expired'
           ? 'certificate-expired'
           : 'certificate-invalid';
       ctx.log('verify-cert-rejected', {
-        reason: error instanceof CblCertError ? error.code : 'error'
+        reason: error instanceof VeilgateCertError ? error.code : 'error'
       });
       throw new LoginError(401, code, '证书校验失败');
     }
@@ -213,7 +213,7 @@ export class CblCertificateLoginMethod implements LoginMethod {
     return {
       sub: certificate.sub,
       jti: certificate.jti,
-      method: CBL_LOGIN_METHOD
+      method: VEILGATE_CERT_LOGIN_METHOD
     };
   }
 }

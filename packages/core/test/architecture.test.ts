@@ -35,7 +35,7 @@ describe('Veilgate architecture boundaries', () => {
     const specs = imports(text);
     expect(specs.every((spec) => spec.startsWith('./') || spec.startsWith('../') || spec === '@veilgate/core')).toBe(true);
     expect(text).not.toMatch(/netlify|cloudflare|aliyun|resources-case|OSS_/i);
-    expect(text).not.toMatch(/cbl/i);
+    expect(text).not.toMatch(/veilgate-cert|VEILGATE-CERT|veilgate-ca/i);
     expect(text).not.toContain('cases/');
     expect(text).not.toContain('_meta.json');
     expect(text).not.toMatch(/from\s+['"]@veilgate\/(auth|resources-flat|platform|login-cert)/);

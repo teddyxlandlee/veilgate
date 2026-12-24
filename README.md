@@ -179,6 +179,8 @@ main.example                           auth.main.example
 - 门禁只验证会话，不验证用户证书，也不读取吊销列表。
 - 使用 `AUTH_MODE=auth-origin`、`SESSION_HANDOFF=main-callback`；`domain-cookie` 仅作为旧部署的兼容选项，会把主域的所有子域纳入信任范围。
 
+完整可运行、可直接部署到 Netlify 的项目见 [`examples/netlify`](examples/netlify)：它使用 `@veilgate/login-cert`、同一站点绑定两个域名、Netlify Blobs 保存一次性登录码，并附带 [`examples/netlify/.env.example`](examples/netlify/.env.example)。
+
 同源模式仍然可用，但只适合登录方式不在该 origin 保存可复用浏览器秘密、或明确禁止资源执行脚本的场景。最小示例的密码校验在服务端，因此在安全模型上说得通，但它仍只是本地演示。
 
 ### 环境变量
@@ -214,6 +216,7 @@ main.example                           auth.main.example
 | [`@veilgate/platform-netlify`](packages/platform-netlify) | Netlify Edge Function 薄适配器。 |
 | [`@veilgate/platform-cloudflare`](packages/platform-cloudflare) | Cloudflare Pages/Worker 薄适配器及 R2 对象存储适配器。 |
 | [`@veilgate/example-minimal`](examples/minimal) | 可运行的密码登录示例和受保护网页。 |
+| [`@veilgate/example-netlify`](examples/netlify) | 可部署到 Netlify 的最小示例：`login-cert`、`auth-origin` + `main-callback`、Netlify Blobs 登录码存储和 `.env.example`。 |
 
 ### 最小示例组成
 
@@ -269,4 +272,4 @@ pnpm example      # 构建并启动本地的 http://127.0.0.1:8787 示例
 - **登录 CSRF**：凭证登录不依赖 Cookie，但恶意站点仍可触发浏览器流程。对高价值应用增加 `Origin`/`Sec-Fetch-Site` 或显式 CSRF 策略。
 - **资源内容隔离**：独立 auth origin 保护的是浏览器凭证，不是主域中运行脚本的页面；同一主域的资源之间仍共享会话。
 
-尚未包含：细粒度 ACL、Netlify 生产对象存储适配器、case/版本资源模块，以及完整的浏览器 E2E 测试。
+尚未包含：细粒度 ACL、`@veilgate/platform-netlify` 中的生产对象存储适配器（[`examples/netlify`](examples/netlify) 提供了一个基于 Netlify Blobs 的 `ObjectStore` 适配器）、case/版本资源模块，以及完整的浏览器 E2E 测试。

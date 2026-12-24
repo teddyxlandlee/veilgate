@@ -183,7 +183,7 @@ function parseCertificate(text) {
   if (!raw) throw new Error('证书内容为空');
   const parts = raw.split('.');
   if (parts.length !== 3 || parts.some((part) => part.length === 0)) {
-    throw new Error('不是合法的 CBL 证书（应为三段 base64url）');
+    throw new Error('不是合法的 Veilgate 证书（应为三段 base64url）');
   }
   let header;
   let payload;
@@ -196,8 +196,8 @@ function parseCertificate(text) {
   if (!header || typeof header !== 'object' || !payload || typeof payload !== 'object') {
     throw new Error('证书头或载荷不是 JSON 对象');
   }
-  if (header.alg !== 'EdDSA' || header.typ !== 'CBL-CERT') {
-    throw new Error('证书算法或类型不符合 CBL-CERT');
+  if (header.alg !== 'EdDSA' || header.typ !== 'VEILGATE-CERT') {
+    throw new Error('证书算法或类型不符合 VEILGATE-CERT');
   }
   for (const field of ['sub', 'jti', 'pub']) {
     if (typeof payload[field] !== 'string' || payload[field].length === 0) {

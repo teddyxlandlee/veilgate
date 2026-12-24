@@ -702,7 +702,7 @@ describe('auth topology safety', () => {
       })
     ).toThrow();
     // The caller must create keys before the synchronous create call; this is
-    // covered more directly by the CBL login adapter test.
+    // covered more directly by the Veilgate certificate login adapter test.
   });
 
   it('requires a bridge credential for main-callback at runtime construction', async () => {

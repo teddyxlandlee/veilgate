@@ -12,9 +12,9 @@ import {
 } from '@veilgate/core';
 import { createAuthRuntime } from '@veilgate/auth';
 import {
-  CblCertificateLoginMethod,
-  issueCblCertificate,
-  verifyCblCertificate
+  VeilgateCertificateLoginMethod,
+  issueVeilgateCertificate,
+  verifyVeilgateCertificate
 } from '@veilgate/login-cert';
 import {
   NOW,
@@ -53,7 +53,7 @@ async function makeCertificate(
   options: { sub?: string; jti?: string; iat?: number; ttlSeconds?: number } = {}
 ) {
   const rawPub = await exportRawPublicKey(user.publicKey);
-  return await issueCblCertificate(ca.privateKey, {
+  return await issueVeilgateCertificate(ca.privateKey, {
     sub: options.sub ?? 'alice',
     pub: rawPub,
     iat: options.iat ?? NOW,
@@ -74,7 +74,7 @@ async function proof(
   return toBase64Url(signature);
 }
 
-interface CblHarness {
+interface VeilgateCertHarness {
   config: DeploymentConfig;
   store: ObjectStore;
   auth: ReturnType<typeof createAuthRuntime>;
@@ -83,22 +83,22 @@ interface CblHarness {
   ca: TestKeyMaterial;
   user: TestKeyMaterial;
   certificate: Awaited<ReturnType<typeof makeCertificate>>;
-  method: CblCertificateLoginMethod;
+  method: VeilgateCertificateLoginMethod;
 }
 
 async function makeHarness(options: {
   config?: DeploymentConfig;
   store?: ObjectStore;
-  methodOptions?: ConstructorParameters<typeof CblCertificateLoginMethod>[0];
+  methodOptions?: ConstructorParameters<typeof VeilgateCertificateLoginMethod>[0];
   certificateOptions?: Parameters<typeof makeCertificate>[2];
-} = {}): Promise<CblHarness> {
+} = {}): Promise<VeilgateCertHarness> {
   const config = options.config ?? makeConfig('auth-origin', 'domain-cookie');
   const store = options.store ?? new MemoryObjectStore();
   const clock = { now: NOW };
   const ca = await makeUserKeys();
   const user = await makeUserKeys();
   const certificate = await makeCertificate(ca, user, options.certificateOptions);
-  const method = new CblCertificateLoginMethod({
+  const method = new VeilgateCertificateLoginMethod({
     caPublicKey: ca.publicSpki,
     ...(options.methodOptions ?? {})
   });
@@ -122,7 +122,7 @@ async function makeHarness(options: {
 }
 
 async function login(
-  harness: CblHarness,
+  harness: VeilgateCertHarness,
   override: {
     certificate?: string;
     timestamp?: number;
@@ -156,18 +156,18 @@ function setCookie(response: Response): string {
   return response.headers.get('set-cookie') ?? '';
 }
 
-describe('CBL certificate issuance and verification', () => {
+describe('Veilgate certificate issuance and verification', () => {
   it('round-trips a certificate and rejects a wrong CA', async () => {
     const ca = await makeKeys();
     const otherCa = await makeKeys();
     const user = await makeKeys();
     const certificate = await makeCertificate(ca, user);
-    const verified = await verifyCblCertificate(certificate.raw, ca.publicSpki, { now: NOW });
+    const verified = await verifyVeilgateCertificate(certificate.raw, ca.publicSpki, { now: NOW });
     expect(verified.sub).toBe('alice');
     expect(verified.jti).toBe(certificate.jti);
     expect(verified.pubBytes).toHaveLength(32);
     await expect(
-      verifyCblCertificate(certificate.raw, otherCa.publicSpki, { now: NOW })
+      verifyVeilgateCertificate(certificate.raw, otherCa.publicSpki, { now: NOW })
     ).rejects.toMatchObject({ code: 'bad-signature' });
   });
 
@@ -179,16 +179,16 @@ describe('CBL certificate issuance and verification', () => {
       ttlSeconds: 1
     });
     await expect(
-      verifyCblCertificate(expired.raw, ca.publicSpki, { now: NOW })
+      verifyVeilgateCertificate(expired.raw, ca.publicSpki, { now: NOW })
     ).rejects.toMatchObject({ code: 'expired' });
     const fresh = await makeCertificate(ca, user);
     await expect(
-      verifyCblCertificate(fresh.raw, ca.publicSpki, { now: NOW, iss: 'other-ca' })
+      verifyVeilgateCertificate(fresh.raw, ca.publicSpki, { now: NOW, iss: 'other-ca' })
     ).rejects.toMatchObject({ code: 'issuer' });
   });
 });
 
-describe('CBL login adapter', () => {
+describe('Veilgate certificate login adapter', () => {
   it('logs in with a fresh holder proof and sets the topology cookie', async () => {
     const harness = await makeHarness();
     const response = await login(harness);
@@ -253,7 +253,7 @@ describe('CBL login adapter', () => {
       { contentType: 'application/json' }
     );
     // A new method instance has a cold revocation cache.
-    harness.method = new CblCertificateLoginMethod({
+    harness.method = new VeilgateCertificateLoginMethod({
       caPublicKey: harness.ca.publicSpki
     });
     // Rebuild the auth runtime with the new adapter.
@@ -337,10 +337,10 @@ describe('CBL login adapter', () => {
     expect((await response.json()).error).toBe('certificate-invalid');
   });
 
-  it('refuses same-origin with CBL credentials when resources may execute scripts', async () => {
+  it('refuses same-origin with Veilgate certificate credentials when resources may execute scripts', async () => {
     const ca = await makeKeys();
     const sessionKeys = await makeKeys();
-    const method = new CblCertificateLoginMethod({ caPublicKey: ca.publicSpki });
+    const method = new VeilgateCertificateLoginMethod({ caPublicKey: ca.publicSpki });
     expect(() =>
       createAuthRuntime({
         config: makeConfig('same-origin'),

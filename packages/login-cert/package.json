@@ -2,7 +2,7 @@
   "name": "@veilgate/login-cert",
   "version": "0.1.0",
   "type": "module",
-  "description": "Reference Veilgate login method: CBL Ed25519 certificates with timestamped holder proof and revocation lookup.",
+  "description": "Reference Veilgate certificate login method with timestamped holder proof and revocation lookup.",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {

@@ -1,0 +1,25 @@
+# Netlify configuration for the Veilgate Netlify example.
+#
+# This file is found through the site's package directory
+# (`examples/netlify`) while the base directory stays at the repository root.
+# All paths below are relative to the base directory, not to this file.
+#
+# One catch-all Edge Function serves both hosts:
+#
+#   PUBLIC_HOST/*   -> bridge (/_auth/complete, /_auth/logout) and resources
+#   AUTH_HOST/*     -> the cert-login panel and /_auth/* endpoints
+#
+# Dependency installation must happen at the repository root so pnpm can see
+# the workspace lockfile and the `workspace:*` dependencies.
+
+[build]
+  command = "pnpm --filter @veilgate/example-netlify... build"
+  publish = "examples/netlify/public"
+  edge_functions = "examples/netlify/netlify/edge-functions"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[[edge_functions]]
+  function = "gateway"
+  path = "/*"
