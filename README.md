@@ -13,6 +13,7 @@ Veilgate 是一组平台无关的 TypeScript 包，用来给网站或文件加�
 - [使用指南](#使用指南)
   - [替换受保护网页](#替换受保护网页)
   - [接入自己的项目](#接入自己的项目)
+  - [以 Git submodule 接入（不发布 npm）](docs/git-submodule.md)
   - [登录方法与登录面板](#登录方法与登录面板)
 - [部署与配置](#部署与配置)
   - [推荐拓扑](#推荐拓扑)
@@ -153,6 +154,12 @@ const response = await handle(request, ctx);
 ```
 
 `createAuthRuntimeFromEnv()` 读取 `SESSION_SIGNING_KEY`；门禁与主站会话桥只接收 `SESSION_VERIFY_KEYS` 中的公钥。**不要把签名私钥传给资源模块或平台入口。**
+
+如果不想把 `@veilgate/*` 发布到 npm，可以把 Veilgate 作为 Git submodule 引入消费项目，
+并把 `packages/*` 纳入消费项目的 pnpm workspace。完整步骤、Netlify 配置和升级方式见
+[`docs/git-submodule.md`](docs/git-submodule.md)。也可以用
+[`scripts/setup-git-submodule.sh`](scripts/setup-git-submodule.sh) 自动完成 submodule 和
+workspace 配置。
 
 ### 登录方法与登录面板
 
