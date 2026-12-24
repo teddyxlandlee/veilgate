@@ -38,6 +38,25 @@ export interface NetlifyGatewayOptions {
   createContext: (
     platform: PlatformServices
   ) => RuntimeContext | Promise<RuntimeContext>;
+  /**
+   * Runs after the deployment config and RuntimeContext have been created,
+   * but before the core handler. Return a Response to short-circuit the
+   * request; return null/undefined to continue normally.
+   *
+   * This is intended for deployment-specific presentation behavior such as a
+   * redirect from the auth host root to the auth panel. It must not be used to
+   * bypass the core transport or host policy; use the RuntimeContext config
+   * with checkTransport()/roleOfHost() when deciding whether to respond.
+   */
+  beforeHandle?: (input: {
+    request: Request;
+    services: PlatformServices;
+    runtime: RuntimeContext;
+  }) =>
+    | Response
+    | null
+    | undefined
+    | Promise<Response | null | undefined>;
   /** Test/local override of the string env map. When set, platform globals are not consulted. */
   env?: Readonly<Record<string, string | undefined>>;
   fetch?: typeof fetch;
@@ -194,6 +213,14 @@ export function createNetlifyGateway(options: NetlifyGatewayOptions): NetlifyEdg
       log: options.log ?? defaultLog
     };
     const runtimeContext = await options.createContext(services);
+    if (options.beforeHandle) {
+      const early = await options.beforeHandle({
+        request,
+        services,
+        runtime: runtimeContext
+      });
+      if (early) return withPlatformHeaders(early);
+    }
     return withPlatformHeaders(await handle(request, runtimeContext));
   };
 }

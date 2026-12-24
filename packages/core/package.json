@@ -1,6 +1,7 @@
 {
   "name": "@veilgate/core",
-  "version": "0.1.0",
+  "version": "0.1.1",
+  "license": "Apache-2.0",
   "type": "module",
   "description": "Veilgate core: topology, path classification, sessions, unified 404, storage and resource ports, and the authenticated gate.",
   "main": "./dist/index.js",

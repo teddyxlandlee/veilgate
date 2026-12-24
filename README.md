@@ -4,14 +4,14 @@ Veilgate 是一组平台无关的 TypeScript 包，用来给网站或文件加�
 
 登录方式可替换：核心只认部署自己签发的会话，用户名密码、OIDC、WebAuthn 或证书登录都可以作为 `LoginMethod` 接入。
 
-> **范围说明**：Veilgate 只回答“是否登录”，不提供“哪个用户能访问哪个资源”的授权（ACL）。本仓库包含可复用库、测试套件和一个可直接运行的最小示例。
+> **范围说明**：Veilgate 只回答“是否登录”，不提供“哪个用户能访问哪个资源”的授权（ACL）。本仓库包含可复用库、测试套件、可直接部署的 [Netlify 参考示例](examples/netlify)，以及仅供本地体验的 [最小示例](examples/minimal)。
 
 ## 目录
 
 - [核心特性](#核心特性)
 - [快速开始](#快速开始)
 - [使用指南](#使用指南)
-  - [替换受保护网页](#替换受保护网页)
+  - [提供受保护资源](#提供受保护资源)
   - [接入自己的项目](#接入自己的项目)
   - [以 Git submodule 接入（不发布 npm）](docs/git-submodule.md)
   - [登录方法与登录面板](#登录方法与登录面板)
@@ -20,7 +20,7 @@ Veilgate 是一组平台无关的 TypeScript 包，用来给网站或文件加�
   - [环境变量](#环境变量)
 - [项目结构](#项目结构)
   - [包一览](#包一览)
-  - [最小示例组成](#最小示例组成)
+  - [Netlify 示例组成](#netlify-示例组成)
   - [请求生命周期](#请求生命周期)
 - [开发与测试](#开发与测试)
 - [安全边界与已知限制](#安全边界与已知限制)
@@ -38,46 +38,33 @@ Veilgate 是一组平台无关的 TypeScript 包，用来给网站或文件加�
 - Node.js 20 或更高版本
 - pnpm
 
-### 运行最小示例
+### 部署参考示例
+
+要部署一个可用的 Veilgate 站点，直接用 [`examples/netlify`](examples/netlify)：它包含证书登录、推荐的 `auth-origin` + `main-callback` 拓扑、Netlify Blobs 存储、示例受保护页面和完整的环境变量模板。
 
 ```bash
 pnpm install
+pnpm build
+pnpm --filter @veilgate/example-netlify credentials
+```
+
+凭据生成后，按 [Netlify 示例 README](examples/netlify/README.md) 导入站点、填环境变量、绑定两个自定义域名即可。
+
+### 只在本地看一眼效果
+
+```bash
 pnpm example
 ```
 
-`pnpm example` 会先构建全部包，再启动 [`examples/minimal`](examples/minimal)（不依赖任何外部服务）。终端会打印：
-
-```text
-Veilgate 最小示例已启动
-  地址：      http://127.0.0.1:8787
-  演示密码：  veilgate-demo
-```
-
-打开 <http://127.0.0.1:8787>，按以下顺序体验：
-
-1. 首先看到固定的 404；点击页面上的“登录 / 刷新登录”进入认证面板。
-2. 输入演示密码 `veilgate-demo`，点击“登录”。
-3. 点击“返回受保护页面”，此时才会看到受保护主页。也可在认证面板注销后刷新主页，确认它重新变成 404。
-
-> **本地演示的简化**：示例使用同源 `/_auth` 拓扑和 `http://127.0.0.1` 明文 HTTP，仅用于本地验证；会话签名密钥在每次启动时生成，重启后旧会话全部失效；页面和认证状态均在内存中，重启即清空；演示密码在服务端校验，不在浏览器保存任何可复用秘密。示例中的密码是公开的，**不要部署到公网**。可通过 `PORT` 和 `VEILGATE_DEMO_PASSWORD` 环境变量覆盖端口与密码。
+启动 [`examples/minimal`](examples/minimal)：打开 <http://127.0.0.1:8787>，输入演示密码 `veilgate-demo` 登录后即可看到受保护页面。它用同源 `/_auth`、明文 HTTP 和内存存储，只用于本地体验，**不要部署到公网**。操作细节见 [它的 README](examples/minimal/README.md)。
 
 ## 使用指南
 
-### 替换受保护网页
+### 提供受保护资源
 
-最简单的方式是直接修改示例的静态目录：
+受保护资源由 `ObjectStore` 提供，经资源模块映射成 URL。会话验证通过之前，资源存储完全不会被读取；验证通过后，`ResourceRouter` 才会调用资源模块。
 
-```text
-examples/minimal/site/
-├── index.html    # 登录后，/ 和 /index.html 都显示这个文件
-└── style.css     # 登录后，/style.css 提供这个文件
-```
-
-1. 编辑 [`examples/minimal/site/index.html`](examples/minimal/site/index.html)，替换成你想要的 HTML。
-2. 需要 CSS、JavaScript 或图片时，把文件放进 `site/`；例如 `site/app.js` 对应 `/app.js`，子目录按相同规则映射。
-3. 重新运行 `pnpm example`，先登录，再查看自己的页面。
-
-不需要改任何 TypeScript。示例启动时读取整个 `site/` 目录，并挂载为：
+`FlatFilesModule` 是最常用的文件映射模块，把对象键前缀下的内容挂到某个路径：
 
 ```ts
 new FlatFilesModule({
@@ -87,18 +74,22 @@ new FlatFilesModule({
 })
 ```
 
-`indexFile` 让目录请求（如 `/` 或 `/sub/`）映射到 `index.html`。`site/` 里的每个文件都是“登录后公开”的资源：任何持有有效会话的人都能读取。**不要把密钥、`.env` 或私有数据放进这个目录**；如果需要按用户或按资源授权，需要另外设计 ACL。
+`indexFile` 让目录请求（如 `/` 或 `/sub/`）映射到 `index.html`。存储里的每个资源都是“登录后公开”：任何持有有效会话的人都能读取。**不要把密钥、`.env` 或私有数据放进资源存储**；如果需要按用户或按资源授权，需要另外设计 ACL。
+
+Netlify 示例提供了可直接改用的起点：[`src/site.ts`](examples/netlify/src/site.ts) 是内置的受保护页面，[`src/runtime.ts`](examples/netlify/src/runtime.ts) 中的 `defaultSiteStore()` 负责提供资源存储，[`src/netlify-blobs.ts`](examples/netlify/src/netlify-blobs.ts) 则是 Netlify Blobs 适配器。换成自己的文件时，改这几处即可，无需改核心代码。
+
+如果是纯本地体验，也可以直接编辑 [`examples/minimal/site/`](examples/minimal/site) 后重启 `pnpm example`。
 
 ### 接入自己的项目
 
-最小示例把整条链路放在一个进程里。接入真实项目时，按下面四步替换各部分：
+按下面四步把 Veilgate 接进自己的项目；完整可运行、面向部署的参考实现是 [`examples/netlify/src/runtime.ts`](examples/netlify/src/runtime.ts) 和 [`examples/netlify/src/gateway.ts`](examples/netlify/src/gateway.ts)。
 
 1. **实现登录方法**：实现 `LoginMethod.verifyLogin()`，或使用现成的适配器。登录方法只负责验证凭证并返回 `{ sub, jti, method }`，不能直接签发会话。
 2. **选择存储与资源模块**：`ObjectStore` 提供对象的读/写/list 操作；`FlatFilesModule` 是最小的文件映射模块。核心提供内存存储 `MemoryObjectStore`，Cloudflare 包提供 R2 适配器。
 3. **组装 `RuntimeContext`**：配置由环境变量或部署配置解析；认证运行时处理 `/_auth/*`，资源路由器处理登录后的请求。
-4. **接入平台入口**：本地 Node 可用 [`examples/minimal/src/http.ts`](examples/minimal/src/http.ts) 这样的适配器；生产环境使用 Netlify 或 Cloudflare 包。各入口最终只调用 `handle(request, ctx)`。
+4. **接入平台入口**：生产环境使用 [`@veilgate/platform-netlify`](packages/platform-netlify) 或 [`@veilgate/platform-cloudflare`](packages/platform-cloudflare)；本地 Node 可自行写一层 `node:http` 到 Web `Request`/`Response` 的转换。各入口最终只调用 `handle(request, ctx)`。
 
-核心接线如下，完整可运行版本见 [`examples/minimal/src/app.ts`](examples/minimal/src/app.ts)。以下代码假设作用域中已准备好 `env`、`login`、`authStore`、`siteStore`、`fetch`、`cache` 和 `log`：
+核心接线如下，完整版本见 [`examples/netlify`](examples/netlify)。以下代码假设作用域中已准备好 `env`、`login`、`authStore`、`siteStore`、`fetch`、`cache` 和 `log`：
 
 ```ts
 import {
@@ -163,15 +154,15 @@ workspace 配置。
 
 ### 登录方法与登录面板
 
-`@veilgate/auth` 提供 `/_auth/*` 路由、会话签发、注销和跨 origin 会话桥，但不限定登录方式。需要注意：**它默认内置的面板是给 `@veilgate/login-cert` 的证书登录用的**。如果使用其他 `LoginMethod`，需要像最小示例一样通过 `panelAssets` 传入自己的面板（HTML、JS、CSS），这也是 [`examples/minimal/panel`](examples/minimal/panel) 存在的原因。
+`@veilgate/auth` 提供 `/_auth/*` 路由、会话签发、注销和跨 origin 会话桥，但不限定登录方式。`@veilgate/login-cert` 是可选的 Ed25519 证书登录适配器：浏览器持有私钥、管理员签发证书，登录时由浏览器签名、服务端验证；[`examples/netlify`](examples/netlify) 就使用它，**默认内置的面板也是为它准备的**。
 
-`@veilgate/login-cert` 是可选的 Ed25519 证书登录适配器：浏览器持有私钥、管理员签发证书，登录时由浏览器签名、服务端验证。它不在最小示例的依赖里；示例采用服务端密码校验以减少外部依赖。
+如果使用其他 `LoginMethod`，需要通过 `panelAssets` 传入自己的面板（HTML、JS、CSS）；自定义面板的最小写法见 [`examples/minimal/panel`](examples/minimal/panel)。
 
 ## 部署与配置
 
 ### 推荐拓扑
 
-本地示例使用同源 `/_auth`，因为它不需要额外域名、最容易运行。**生产环境推荐独立 auth origin + 主站回调**：
+**生产环境推荐独立 auth origin + 主站回调**：
 
 ```text
 main.example                           auth.main.example
@@ -186,9 +177,9 @@ main.example                           auth.main.example
 - 门禁只验证会话，不验证用户证书，也不读取吊销列表。
 - 使用 `AUTH_MODE=auth-origin`、`SESSION_HANDOFF=main-callback`；`domain-cookie` 仅作为旧部署的兼容选项，会把主域的所有子域纳入信任范围。
 
-完整可运行、可直接部署到 Netlify 的项目见 [`examples/netlify`](examples/netlify)：它使用 `@veilgate/login-cert`、同一站点绑定两个域名、Netlify Blobs 保存一次性登录码，并附带 [`examples/netlify/.env.example`](examples/netlify/.env.example)。
+完整可运行、可直接部署的参考项目见 [`examples/netlify`](examples/netlify)：它使用 `@veilgate/login-cert`、同一站点绑定两个域名、Netlify Blobs 保存一次性登录码，并附带 [`examples/netlify/.env.example`](examples/netlify/.env.example)。部署步骤和登录操作见 [它的 README](examples/netlify/README.md)。
 
-同源模式仍然可用，但只适合登录方式不在该 origin 保存可复用浏览器秘密、或明确禁止资源执行脚本的场景。最小示例的密码校验在服务端，因此在安全模型上说得通，但它仍只是本地演示。
+同源模式仍然可用，但只适合登录方式不在该 origin 保存可复用浏览器秘密、或明确禁止资源执行脚本的场景。
 
 ### 环境变量
 
@@ -222,28 +213,31 @@ main.example                           auth.main.example
 | [`@veilgate/resources-flat`](packages/resources-flat) | 最小的扁平文件资源模块，支持安全路径映射和可选目录索引。 |
 | [`@veilgate/platform-netlify`](packages/platform-netlify) | Netlify Edge Function 薄适配器。 |
 | [`@veilgate/platform-cloudflare`](packages/platform-cloudflare) | Cloudflare Pages/Worker 薄适配器及 R2 对象存储适配器。 |
-| [`@veilgate/example-minimal`](examples/minimal) | 可运行的密码登录示例和受保护网页。 |
-| [`@veilgate/example-netlify`](examples/netlify) | 可部署到 Netlify 的最小示例：`login-cert`、`auth-origin` + `main-callback`、Netlify Blobs 登录码存储和 `.env.example`。 |
+| [`@veilgate/example-netlify`](examples/netlify) | 可直接部署到 Netlify 的参考实现：`login-cert`、`auth-origin` + `main-callback`、Netlify Blobs 登录码与吊销列表存储、`.env.example`。 |
+| [`@veilgate/example-minimal`](examples/minimal) | 仅用于本地体验的密码登录演示，同源 `/_auth`、内存存储。 |
 
-### 最小示例组成
+### Netlify 示例组成
 
-[`examples/minimal`](examples/minimal) 的每个文件各司其职：
+[`examples/netlify`](examples/netlify) 的主要文件：
 
 | 文件 | 作用 |
 |---|---|
-| [`src/app.ts`](examples/minimal/src/app.ts) | 组装配置、登录方法、认证运行时、资源存储、资源模块和 `RuntimeContext`。 |
-| [`src/login.ts`](examples/minimal/src/login.ts) | 一个最小 `LoginMethod`：校验演示密码并返回登录主体。 |
-| [`panel/`](examples/minimal/panel) | 自托管的登录面板（HTML/CSS/JS），通过 `panelAssets` 注入。 |
-| [`site/`](examples/minimal/site) | 受保护的静态网页。 |
-| [`src/http.ts`](examples/minimal/src/http.ts) | Node HTTP 与 Web `Request`/`Response` 之间的薄适配器。 |
-| [`src/server.ts`](examples/minimal/src/server.ts) | 读取 `PORT`、`VEILGATE_DEMO_PASSWORD`，启动演示服务器。 |
+| [`netlify.toml`](examples/netlify/netlify.toml) | 构建命令、发布目录、Edge Function 路由。 |
+| [`netlify/edge-functions/gateway.ts`](examples/netlify/netlify/edge-functions/gateway.ts) | Netlify 入口，加载编译后的 gateway；请求和角色判定交给一个 catch-all Edge Function。 |
+| [`src/gateway.ts`](examples/netlify/src/gateway.ts)、[`src/runtime.ts`](examples/netlify/src/runtime.ts) | 按环境变量组装 Veilgate 运行时，并在同一 isolate 内复用。 |
+| [`src/netlify-blobs.ts`](examples/netlify/src/netlify-blobs.ts) | Netlify Blobs 到 Veilgate `ObjectStore` 的适配器。 |
+| [`src/site.ts`](examples/netlify/src/site.ts) | 内置的受保护页面。 |
+| [`scripts/create-demo-credentials.mjs`](examples/netlify/scripts/create-demo-credentials.mjs) | 生成 CA、会话密钥、演示用户证书及 Netlify 环境变量值。 |
+| [`.env.example`](examples/netlify/.env.example) | 环境变量模板。 |
 
 示例中的一次登录过程：
 
-1. 浏览器 POST `/_auth/verify`，请求体包含 `{ password, next }`。
-2. `LoginMethod.verifyLogin()` 校验密码并返回 `{ sub, jti, method }`。
-3. 认证运行时签发 Ed25519 签名的会话 JWT，写入 `HttpOnly` Cookie。
-4. 浏览器带着 Cookie 请求 `/`，门禁验证会话后交给 `FlatFilesModule`，后者返回 `site/index.html`。
+1. 在 `AUTH_HOST/_auth/` 导入用户私钥和证书，浏览器对 `timestamp|AUTH_HOST` 签名后 POST `/_auth/verify`。
+2. 认证运行时校验 CA 签名、证书有效期、吊销列表和持有者签名，返回一次性登录码。
+3. 主站 `PUBLIC_HOST/_auth/complete` 用 `AUTH_BRIDGE_CREDENTIAL` 服务端换取会话，设置 host-only 的 `__Host-` 会话 Cookie。
+4. 浏览器带着 Cookie 访问 `PUBLIC_HOST` 的受保护路径，门禁验证会话后交给 `FlatFilesModule` 返回资源；未登录访问主站受保护路径或 auth 域的其他路径都返回统一 404（auth 域根路径会跳转到面板）。
+
+只想本地快速看一眼效果时，可以运行 [`examples/minimal`](examples/minimal)，详见 [它的 README](examples/minimal/README.md)。
 
 ### 请求生命周期
 
@@ -262,10 +256,10 @@ pnpm test         # 构建全部包并运行测试
 pnpm build        # 只构建
 pnpm test:unit    # 不重新构建，直接运行 vitest
 pnpm clean        # 清理 dist 与增量编译信息
-pnpm example      # 构建并启动本地的 http://127.0.0.1:8787 示例
+pnpm example      # 构建并启动本地体验示例 http://127.0.0.1:8787
 ```
 
-测试覆盖路径编码和大小写边界、传输策略、统一 404、会话签名与 Cookie 属性、登录方法语义、一次性登录 code 的重放、面板 CSP、证书登录、存储键空间隔离、零资源读取、缓存与条件请求、R2 适配器、Netlify/Cloudflare 契约，以及最小示例的完整登录流程。
+测试覆盖路径编码和大小写边界、传输策略、统一 404、会话签名与 Cookie 属性、登录方法语义、一次性登录 code 的重放、面板 CSP、证书登录、存储键空间隔离、零资源读取、缓存与条件请求、R2 适配器、Netlify/Cloudflare 契约，以及两个示例的完整登录流程。
 
 目前没有基于真实浏览器的 E2E 测试套件；示例的 HTTP 登录流程由集成测试覆盖。如果你要修改登录面板或运行在非本地环境，建议补充浏览器端验证。
 
@@ -280,3 +274,7 @@ pnpm example      # 构建并启动本地的 http://127.0.0.1:8787 示例
 - **资源内容隔离**：独立 auth origin 保护的是浏览器凭证，不是主域中运行脚本的页面；同一主域的资源之间仍共享会话。
 
 尚未包含：细粒度 ACL、`@veilgate/platform-netlify` 中的生产对象存储适配器（[`examples/netlify`](examples/netlify) 提供了一个基于 Netlify Blobs 的 `ObjectStore` 适配器）、case/版本资源模块，以及完整的浏览器 E2E 测试。
+
+## 许可证
+
+本项目采用 [Apache License 2.0](LICENSE)。

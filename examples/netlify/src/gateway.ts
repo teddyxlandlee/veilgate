@@ -10,7 +10,12 @@ import {
   createNetlifyGateway,
   type NetlifyGatewayOptions
 } from '@veilgate/platform-netlify';
-import type { ObjectStore, RuntimeContext } from '@veilgate/core';
+import {
+  checkTransport,
+  roleOfHost,
+  type ObjectStore,
+  type RuntimeContext
+} from '@veilgate/core';
 import {
   createRuntimeContext,
   createRuntimeStack,
@@ -19,11 +24,39 @@ import {
 } from './runtime.js';
 
 export interface ExampleGatewayOptions
-  extends Omit<NetlifyGatewayOptions, 'createContext'> {
+  extends Omit<NetlifyGatewayOptions, 'createContext' | 'beforeHandle'> {
   /** Override the durable auth state store (tests or a custom backend). */
   authStore?: ObjectStore;
   /** Override the protected resource store. */
   siteStore?: ObjectStore;
+}
+
+/**
+ * Send visitors who open the auth origin root to the panel. This is a
+ * presentation redirect only: it applies after the same transport and host
+ * checks as the core gate, so HTTP, preview hosts, and the main origin still
+ * fall through to their normal behavior.
+ */
+function redirectAuthRoot(request: Request, runtime: RuntimeContext): Response | null {
+  const method = request.method.toUpperCase();
+  if (method !== 'GET' && method !== 'HEAD') return null;
+
+  const url = new URL(request.url);
+  if (url.pathname !== '/' && url.pathname !== '/index.html') return null;
+  if (!checkTransport(url, runtime.config).ok) return null;
+  if (roleOfHost(url.host, runtime.config) !== 'auth') return null;
+
+  const target = new URL('/_auth/', url);
+  target.search = url.search;
+  return new Response(null, {
+    status: 302,
+    headers: {
+      location: `${target.pathname}${target.search}`,
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer'
+    }
+  });
 }
 
 export function createExampleGateway(options: ExampleGatewayOptions = {}) {
@@ -38,6 +71,9 @@ export function createExampleGateway(options: ExampleGatewayOptions = {}) {
 
   return createNetlifyGateway({
     ...gatewayOptions,
+    beforeHandle({ request, runtime }) {
+      return redirectAuthRoot(request, runtime);
+    },
     createContext(services): Promise<RuntimeContext> {
       const key = runtimeCacheKey(services);
       if (cachedKey !== key) {

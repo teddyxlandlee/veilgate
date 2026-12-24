@@ -161,7 +161,7 @@ describe('Netlify example', () => {
     expect(replay.headers.get('set-cookie')).toBeNull();
   });
 
-  it('fails closed on preview hosts, the wrong host role, and invalid certificates', async () => {
+  it('redirects the auth root to the panel and fails closed elsewhere', async () => {
     const { handler, login } = await makeHarness();
 
     const preview = await handler(
@@ -169,8 +169,26 @@ describe('Netlify example', () => {
     );
     expect(preview.status).toBe(404);
 
-    const authOriginMainPath = await handler(new Request(`https://${AUTH_HOST}/`));
-    expect(authOriginMainPath.status).toBe(404);
+    const authRoot = await handler(
+      new Request(`https://${AUTH_HOST}/?next=${encodeURIComponent('/files/a')}`)
+    );
+    expect(authRoot.status).toBe(302);
+    expect(authRoot.headers.get('location')).toBe('/_auth/?next=%2Ffiles%2Fa');
+    expect(authRoot.headers.get('cache-control')).toBe('no-store');
+    expect(authRoot.headers.get('netlify-cdn-cache-control')).toBe('no-store');
+
+    const authIndex = await handler(new Request(`https://${AUTH_HOST}/index.html`));
+    expect(authIndex.status).toBe(302);
+    expect(authIndex.headers.get('location')).toBe('/_auth/');
+
+    const insecureAuthRoot = await handler(new Request(`http://${AUTH_HOST}/`));
+    expect(insecureAuthRoot.status).toBe(404);
+
+    const mainRoot = await handler(new Request(`https://${MAIN_HOST}/`));
+    expect(mainRoot.status).toBe(404);
+
+    const previewRoot = await handler(new Request('https://preview.netlify.app/'));
+    expect(previewRoot.status).toBe(404);
 
     const mainOriginAuthPanel = await handler(
       new Request(`https://${MAIN_HOST}/_auth/`)

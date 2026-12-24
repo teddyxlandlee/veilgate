@@ -1,43 +1,29 @@
-# Netlify 最小示例（`@veilgate/login-cert`）
+# Netlify 示例：用证书登录保护一个网站
 
-这个示例把一个完整的 Veilgate 部署放进一个 Netlify 站点。它使用
-[`@veilgate/login-cert`](../../packages/login-cert) 的 Ed25519 证书登录，
-采用推荐的 `auth-origin` + `main-callback` 拓扑，并用 Netlify Blobs
-保存一次性登录码。
+这个例子把 Veilgate 部署到 Netlify：一个站点绑定两个自定义域名，一个放受保护的网页，一个放证书登录面板。未登录时，主域名下所有受保护路径都返回同一份 404，看不出页面是否存在，也看不到登录入口。
 
-```text
-www.example.com                       auth.example.com
-  /                   受保护资源         /_auth/            证书登录面板
-  /_auth/complete     会话桥             /_auth/verify      校验证书与持有者签名
-  /_auth/logout       清主站 Cookie      /_auth/exchange    服务端 code 交换
-                                       /...               固定 404
-```
+登录用的是 Ed25519 客户端证书：浏览器导入演示私钥和证书，签名证明自己持有私钥，服务端只校验签名和 CA 公钥。一次性登录码和证书吊销列表存在 Netlify Blobs 里。受保护的示例页面内置在代码中，不需要额外准备存储。
 
-一个 catch-all Edge Function 同时处理两个 host；host 角色只来自部署配置，
-不来自请求头。未登录时，所有受保护路径都返回同一份固定 404。
+部署好之后会是这样：
 
-## 目录
+| 地址 | 用途 |
+| --- | --- |
+| `https://www.example.com`（`PUBLIC_HOST`） | 受保护的网页；未登录一律 404 |
+| `https://auth.example.com`（`AUTH_HOST`） | `/_auth/` 登录面板以及登录、注销接口 |
 
-| 文件 | 作用 |
-|---|---|
-| [`netlify.toml`](netlify.toml) | Netlify 构建、发布目录和 Edge Function 路由。 |
-| [`netlify/edge-functions/gateway.ts`](netlify/edge-functions/gateway.ts) | Edge Function 入口。 |
-| [`src/gateway.ts`](src/gateway.ts) | 按 isolate 缓存静态栈；每个请求重新组装 `RuntimeContext`。 |
-| [`src/runtime.ts`](src/runtime.ts) | 组装配置、证书登录、认证运行时、会话桥和资源路由器。 |
-| [`src/netlify-blobs.ts`](src/netlify-blobs.ts) | 把 Netlify Blobs 包装成 Veilgate 的 `ObjectStore`。 |
-| [`src/site.ts`](src/site.ts) | 示例内置的受保护页面。 |
-| [`scripts/create-demo-credentials.mjs`](scripts/create-demo-credentials.mjs) | 生成本地 CA、会话密钥、用户证书和 Netlify 环境变量。 |
-| [`.env.example`](.env.example) | Netlify 环境变量模板。 |
+登录入口只在 `AUTH_HOST` 上，主站既没有登录页，也不会在未登录响应里提示怎么登录。这个拓扑适合主站页面会执行脚本的场景，因为可复用的浏览器凭证与主站不在同一个 origin。
 
-## 前置条件
+## 准备
 
-- Node.js 20 或更高版本，以及 pnpm。
-- 一个 Netlify 站点，以及两个指向该站点的自定义域名，例如
-  `www.example.com` 和 `auth.example.com`。
-- 两个域名都配置好 HTTPS。`*.netlify.app` 预览域名会被 Veilgate 主动拒绝，
-  这是设计行为，不是部署失败。
+- Node.js 20 或更高版本，以及 pnpm
+- 一个 Netlify 站点
+- 两个指向该站点的自定义域名，例如 `www.example.com` 和 `auth.example.com`，都配好 HTTPS
 
-## 1. 安装并生成凭据
+> Netlify 的 `*.netlify.app` 预览域名会被 Veilgate 主动拒绝，不能直接用默认域名试用，必须绑定自己的域名。
+
+## 部署步骤
+
+### 1. 生成演示凭据
 
 在仓库根目录执行：
 
@@ -47,126 +33,136 @@ pnpm build
 pnpm --filter @veilgate/example-netlify credentials
 ```
 
-第三条命令会在 `examples/netlify/.veilgate-demo/` 生成：
+`pnpm build` 会先编译脚本依赖的 `@veilgate/*` 包；最后一条命令在 `examples/netlify/.veilgate-demo/` 下生成这些文件（已被 `.gitignore` 忽略）：
 
-- `ca-private.pem` / `ca-public.pem`：**CA 私钥只保存在本机**，Netlify 只拿公钥。
-- `session-private.pem` / `session-public.pem`：会话签名密钥。
-- `bridge-credential.txt`：主站桥访问 `/_auth/exchange` 的服务端凭证。
-- `user-private.pem` / `user-certificate.txt`：供认证面板导入的演示用户密钥和证书。
-- `env.txt`：可直接粘贴到 Netlify 的四个值。
+| 文件 | 用途 |
+| --- | --- |
+| `env.txt` | 要填进 Netlify 环境变量的 5 个值 |
+| `user-private.pem`、`user-certificate.txt` | 登录时粘贴到面板里的演示用户私钥和证书 |
+| `ca-private.pem`、`ca-public.pem` | CA 密钥对；**私钥只留在本地**，Netlify 只需要公钥 |
+| `session-private.pem`、`session-public.pem`、`bridge-credential.txt` | 会话签名密钥和服务端交换凭证；对应的值已包含在 `env.txt` 中 |
 
-这些文件都在 `.gitignore` 中。重复执行脚本会复用 CA 和会话密钥，并签发新的用户证书。
+重复运行脚本会沿用原来的 CA、会话密钥和交换凭证，只重新签发一份新的用户私钥和证书。
 
-## 2. 创建 Netlify 站点
+### 2. 导入 Netlify 站点
 
-1. 从 Git 仓库导入这个仓库。
-2. **Base directory 留空**，**Package directory 填 `examples/netlify`**。
-   这个仓库是 pnpm monorepo，依赖安装必须在仓库根目录进行；`workspace:*`
-   依赖和 `pnpm-lock.yaml` 都在根目录。
-3. Build command、Publish directory 和 Edge Functions directory 由
-   [`netlify.toml`](netlify.toml) 提供，不需要在 UI 里重复填写。配置中的路径
-   都相对于 **Base directory**（仓库根）。
-4. 设置环境变量。把 [`.env.example`](.env.example) 复制成自己的清单，填入
-   真实的 host 和 `.veilgate-demo/env.txt` 中的生成值。变量的作用域至少包含
-   **Production** 和 **Functions**；否则 Edge Function 在运行时读不到。
-5. 把 `PUBLIC_HOST` 和 `AUTH_HOST` 指向的两个域名都绑定到**同一个**站点，
-   等待 HTTPS 证书签发。
+在 Netlify 新建站点，选择导入这个 Git 仓库，并设置：
 
-关键变量：
+- **Base directory**：留空，保持仓库根目录。
+- **Package directory**：填 `examples/netlify`。这是 pnpm monorepo，依赖必须在根目录安装，才能解析 `workspace:*` 和根目录的 `pnpm-lock.yaml`。
+
+构建命令、发布目录和 Edge Functions 目录已经写在 [`netlify.toml`](netlify.toml) 里，不用在 Netlify 页面重复填写；里面的路径都相对仓库根目录，Node 版本固定为 22。
+
+### 3. 配置环境变量
+
+在站点设置 → Environment variables 中填入变量，作用域至少包含 **Production** 和 **Functions**，否则 Edge Function 运行时读不到。
+
+先用你自己的两个域名填好拓扑：
+
+```dotenv
+PUBLIC_HOST=www.example.com
+AUTH_HOST=auth.example.com
+AUTH_MODE=auth-origin
+SESSION_HANDOFF=main-callback
+```
+
+再把 `.veilgate-demo/env.txt` 里的 5 个值原样复制进去：
 
 | 变量 | 说明 |
-|---|---|
-| `PUBLIC_HOST` | 主站 host，例如 `www.example.com`。 |
-| `AUTH_HOST` | 认证 origin host，例如 `auth.example.com`；不能等于 `PUBLIC_HOST`。 |
-| `AUTH_MODE` | 本示例使用 `auth-origin`。 |
-| `SESSION_HANDOFF` | 本示例使用 `main-callback`。 |
-| `SESSION_SIGNING_KEY` | 仅 auth 使用的 Ed25519 私钥；支持 PEM、base64(PEM) 或 JSON。 |
-| `SESSION_VERIFY_KEYS` | 主站和会话桥使用的公钥；支持单个公钥或 JSON 数组。 |
-| `AUTH_BRIDGE_CREDENTIAL` | 主站桥调用 auth origin `/_auth/exchange` 的服务端凭证。 |
-| `VEILGATE_CA_PUBLIC_KEY` | CA 公钥。**绝不要把 CA 私钥放进 Netlify。** |
-| `VEILGATE_EXPECTED_ISSUER` | 可选的证书 `iss` 固定值，演示脚本签发的是 `veilgate-ca`。 |
-| `AUTH_STATE_STORE` | 可选，Netlify Blobs store 名称；默认 `veilgate-auth`。 |
+| --- | --- |
+| `SESSION_SIGNING_KEY` | 仅在 auth 域使用的会话签名私钥 |
+| `SESSION_VERIFY_KEYS` | 主站验证会话用的公钥 |
+| `VEILGATE_CA_PUBLIC_KEY` | 校验用户证书用的 CA 公钥 |
+| `VEILGATE_EXPECTED_ISSUER` | 证书签发者的固定值，演示脚本签发的是 `veilgate-ca` |
+| `AUTH_BRIDGE_CREDENTIAL` | 主站向 auth 域换取会话时使用的服务端凭证 |
 
-部署完成后，访问 `https://AUTH_HOST/_auth/`。把
-`user-private.pem` 和 `user-certificate.txt` 分别粘贴到面板中，点击“登录 / 刷新登录”。
-面板会显示一次性登录码和“完成主站登录”链接；点击后，主站才设置 host-only
-的 `__Host-` 会话 Cookie。然后访问 `https://PUBLIC_HOST/`。
+完整模板和可选变量见 [`.env.example`](.env.example)。其中 `AUTH_STATE_STORE` 可以指定存放登录码和吊销列表的 Netlify Blobs store，默认是 `veilgate-auth`。
 
-> 私钥会以不可导出的 `CryptoKey` 存到 auth 域的 IndexedDB。每个浏览器/设备
-> 需要单独导入；演示脚本每次会生成新的用户密钥。
+> **不要把 `ca-private.pem` 上传到 Netlify。** 站点只需要 CA 公钥。
 
-## 3. 工作方式
+### 4. 绑定域名并部署
 
-请求进入 `gateway.ts` 后：
+在站点的域名管理页，把 `PUBLIC_HOST` 和 `AUTH_HOST` 都绑定到**同一个**站点，等 HTTPS 证书签发完成，再触发一次部署。
 
-1. `@veilgate/platform-netlify` 把 Netlify 的 env、`fetch`、缓存和
-   `waitUntil` 交给 `createExampleGateway()`。
-2. `src/runtime.ts` 从环境变量构造 `DeploymentConfig` 和
-   `VeilgateCertificateLoginMethod`。`resolveDeploymentConfig()` 会重新校验
-   `login-cert` 的凭据保管类型，拒绝不安全的同源组合。
-3. 认证运行时在 auth host 上提供：
-   - 内置的证书登录面板（`/_auth/`、`/_auth/app.js` 等）；
-   - `POST /_auth/verify`：验证 CA 签名、证书有效期、吊销列表和
-     `timestamp|AUTH_HOST` 的持有者签名；
-   - 主站回调模式下的 `POST /_auth/exchange`。
-4. 主站上的 `/_auth/complete` 由会话桥处理：它用
-   `AUTH_BRIDGE_CREDENTIAL` 向 auth origin 交换一次性 code，验证返回的会话，
-   再设置 host-only Cookie。
-5. 资源请求只有在会话验证通过后才会进入 `FlatFilesModule`。资源模块只拿到
-   `makeResourceReader()` 包装过的 reader，无法读取 `_auth/` 命名空间。
+两个域名由同一个 catch-all Edge Function 处理；哪个域名扮演什么角色只来自上面的环境变量，不取自请求的 `Host` 头。
 
-登录码和吊销列表保存在 Netlify Blobs。默认 store 使用强一致性，认证状态在
-不同 Edge Function 实例间可见。`_auth/revoked.json` 不存在时被视为空吊销列表；
-需要吊销证书时，在 Blobs store 中写入：
+## 试一下登录
+
+1. 打开 `https://<AUTH_HOST>/_auth/`（直接打开 `https://<AUTH_HOST>/` 也会跳转到面板），看到 Veilgate 认证面板。
+2. 把 `.veilgate-demo/user-private.pem` 和 `.veilgate-demo/user-certificate.txt` 的内容分别粘贴到面板里，点击“登录 / 刷新登录”。
+3. 面板会给出一次性登录码和“完成主站登录”链接。点击链接，主站会设置仅对本域名有效的 `__Host-` 会话 Cookie。
+4. 打开 `https://<PUBLIC_HOST>/`，就能看到内置的受保护页面（`/style.css` 也可访问）。
+
+不带 Cookie 访问主站的受保护路径时，无论文件存在与否，看到的都是同一份 404；带上有效 Cookie 后，受保护资源才会返回。
+
+- **auth 域根路径**：`https://<AUTH_HOST>/` 和 `/index.html` 会 302 到 `/_auth/`，并保留查询参数；主站根路径不受影响。这个重定向通过传输和 host 校验后才生效，HTTP、预览域名和主站仍按原有策略处理。
+- **注销**：向 `https://<PUBLIC_HOST>/_auth/logout` 发 POST 请求会清掉主站 Cookie；auth 面板上的注销只影响 auth 域，不影响主站会话。
+- **私钥存在浏览器里**：导入后私钥会以不可导出的 `CryptoKey` 保存在 auth 域的 IndexedDB，每台设备/每个浏览器需要各导入一次。重新运行凭据脚本生成新用户密钥后，也要重新导入。
+
+## 改成自己的站点
+
+示例的受保护页面定义在 [`src/site.ts`](src/site.ts) 的 `PROTECTED_SITE` 中，目前只有 `site/index.html` 和 `site/style.css`。改完执行：
+
+```bash
+pnpm --filter @veilgate/example-netlify build
+```
+
+再重新部署即可。
+
+要发布真实资源，把 [`src/runtime.ts`](src/runtime.ts) 里的 `defaultSiteStore()` 换成自己的 `ObjectStore`。比如继续用 Netlify Blobs，只是换一个 store：
+
+```ts
+import { getStore } from '@netlify/blobs';
+import { createNetlifyBlobsObjectStore } from './netlify-blobs.js';
+
+function defaultSiteStore() {
+  return createNetlifyBlobsObjectStore(
+    getStore({ name: 'your-resources-store', consistency: 'strong' })
+  );
+}
+```
+
+登录状态用的 store（`AUTH_STATE_STORE`）和资源 store 是分开的。需要吊销某张用户证书时，在登录状态 store 中写入 `_auth/revoked.json`：
 
 ```json
 { "revoked": ["<certificate jti>"] }
 ```
 
-资源目前来自 [`src/site.ts`](src/site.ts) 的内存 store，方便示例直接运行。
-真实项目应替换成自己的 `ObjectStore`（例如继续使用 Netlify Blobs 适配器）：
+文件不存在表示没有吊销记录。
 
-```ts
-const siteStore = createNetlifyBlobsObjectStore(
-  getStore({ name: 'your-resources-store', consistency: 'strong' })
-);
-```
+主要文件：
 
-然后把 `createExampleGateway({ siteStore })` 中的 store 换掉，或者直接在
-`src/runtime.ts` 的 `defaultSiteStore()` 里返回自己的 reader/writer。
+| 文件 | 作用 |
+| --- | --- |
+| [`netlify.toml`](netlify.toml) | 构建命令、发布目录、Edge Function 路由 |
+| [`netlify/edge-functions/gateway.ts`](netlify/edge-functions/gateway.ts) | Netlify 入口，加载编译好的 `dist/gateway.js`；改源码后需先 `pnpm build` |
+| [`src/gateway.ts`](src/gateway.ts)、[`src/runtime.ts`](src/runtime.ts) | 按环境变量组装 Veilgate 运行时并在同一 isolate 内复用；`src/gateway.ts` 还负责 auth 域根路径到面板的 302 |
+| [`src/netlify-blobs.ts`](src/netlify-blobs.ts) | Netlify Blobs 到 Veilgate `ObjectStore` 的适配器 |
+| [`src/site.ts`](src/site.ts) | 内置的受保护页面 |
+| [`scripts/create-demo-credentials.mjs`](scripts/create-demo-credentials.mjs) | 生成演示凭据和 `env.txt` |
+| [`public/index.html`](public/index.html) | Netlify 发布目录的占位文件；所有请求实际由 Edge Function 处理 |
 
-## 4. 本地验证
+## 测试和本地调试
 
-仓库根目录的 Vitest 会覆盖这个示例的完整流程：
+在仓库根目录运行完整流程测试（未登录统一 404、证书登录、一次性登录码交接、Cookie 属性、重放拦截、Netlify Blobs 适配器）：
 
 ```bash
 pnpm test
 ```
 
-测试包括：未登录统一 404、零资源读取、面板托管、证书验证、一次性 code
-交接、Cookie 属性、重放拒绝、预览域名拒绝，以及 Netlify Blobs 适配器。
-
-如果想用 Netlify Dev 在本地跑 Edge Function：
+想用 Netlify Dev 在本地跑 Edge Function，先在本目录准备 `.env`（可参考 [`.env.example`](.env.example)），并让 Netlify CLI 链接到已配置的站点：
 
 ```bash
 cd examples/netlify
 npx netlify-cli dev
 ```
 
-需要先准备好 `.env`，并让 Netlify Dev 使用本地链接的站点。本地 Blobs 是
-sandbox store，不会读到线上数据。
+本地 Blobs 是 sandbox store，读写不到线上数据；预览域名依然会被拦截，完整登录流程建议在绑定好自定义域名的部署上验证。
 
-## 5. 部署注意事项
+## 注意事项
 
-- **不要把 CA 私钥或 `SESSION_SIGNING_KEY` 交给资源模块。**
-  平台入口负责组装 `RuntimeContext`；资源模块只看到资源 reader。
-- **预览域名不可用**：`*.netlify.app` 会被 `BLOCKED_HOST_SUFFIXES` 拦截。
-  需要测试时绑定自定义域名。
-- **注销**：主站的 `POST /_auth/logout` 由会话桥清除 host-only Cookie；
-  auth 面板的注销只影响 auth 域。
-- **登录码的并发消费**：通用 `ObjectStore` 没有原子条件删除；多实例并发交换
-  时，应注入带原子消费能力的 `LoginCodeStore`。
-- **资源执行脚本**：生产环境推荐保持 `auth-origin` 拓扑，让可复用浏览器
-  凭证与主站资源处于不同 origin。
-- **环境变量只在 Function 运行时读取**：修改 Netlify 环境变量后需要重新部署，
-  已运行的实例不会自动刷新配置。
+- 修改 Netlify 环境变量后需要重新部署，运行中的 Edge Function 不会自动刷新配置。
+- 不要把 CA 私钥或会话签名私钥交给资源存储或前端代码。
+- 一次性登录码通过通用 `ObjectStore` 消费，没有原子条件删除；多实例并发交换时，应注入带原子消费能力的 `LoginCodeStore`。
+
+想了解 Veilgate 的整体设计与安全边界，见仓库根目录的 [README](../../README.md)；想把本示例复制到独立项目并直接通过 pnpm workspace 接入，见 [Git submodule 接入指南](../../docs/git-submodule.md)。
