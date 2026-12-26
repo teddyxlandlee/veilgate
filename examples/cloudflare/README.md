@@ -104,7 +104,7 @@ pnpm --filter @veilgate/example-cloudflare ops -- env export \
 在 Cloudflare Pages 分别创建 `veilgate-auth` 与 `veilgate-main`，都从本仓库导入，构建设置相同：
 
 - **Root directory**：`examples/cloudflare`
-- **Build command**：`pnpm --filter @veilgate/example-cloudflare build`
+- **Build command**：`pnpm --filter @veilgate/example-cloudflare... build`（末尾 `...` 会连带构建 `packages/*`，否则干净 checkout 上缺少 `dist/` 会编译失败）
 - **Build output directory**：`public`
 - **Pages Functions directory**：`functions`（默认自动识别）
 - **Node version**：22（或 >=20）
