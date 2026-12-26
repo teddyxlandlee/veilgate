@@ -11,7 +11,7 @@
 set -euo pipefail
 
 VEILGATE_REPO_URL="https://github.com/teddyxlandlee/veilgate.git"
-VEILGATE_REF="v0.1.4"
+VEILGATE_REF="v0.1.5"
 SUBMODULE_PATH="vendor/veilgate"
 APP_DIR="veilgate-pages"
 RUN_INSTALL=1
@@ -26,7 +26,7 @@ an existing Git + pnpm project. Run from the consumer project root.
 
 Options:
   --repo <url>       Veilgate Git repository (default: GitHub)
-  --ref <ref>        Tag, branch, or commit to check out (default: v0.1.4);
+  --ref <ref>        Tag, branch, or commit to check out (default: v0.1.5);
                      pin to a specific tag or commit for production
   --path <dir>       Submodule path (default: vendor/veilgate)
   --app-dir <dir>    Directory for the Pages glue app (default: veilgate-pages)
@@ -174,6 +174,7 @@ else
   echo "    skip (exists): $APP_DIR/site/"
 fi
 
+BASE_REL="$(node -e 'console.log(require("node:path").relative(process.argv[1], process.argv[2]))' "$APP_DIR" "$SUBMODULE_PATH")"
 APP_NAME="$(node -e '
 const fs = require("node:fs");
 const name = String(JSON.parse(fs.readFileSync("package.json", "utf8")).name || "veilgate-site");
@@ -192,7 +193,7 @@ const pkg = {
   type: "module",
   scripts: {
     build: "tsc -p tsconfig.json",
-    ops: "pnpm --filter @veilgate/ops-cli exec veilgate-ops"
+    ops: "node " + process.argv[3] + "/packages/ops-cli/dist/cli.js"
   },
   dependencies: {
     "@veilgate/auth": "workspace:*",
@@ -205,13 +206,12 @@ const pkg = {
   }
 };
 fs.writeFileSync(process.argv[2], JSON.stringify(pkg, null, 2) + "\n");
-' "$APP_NAME" "$APP_DIR/package.json"
+' "$APP_NAME" "$APP_DIR/package.json" "$BASE_REL"
   echo "    created: $APP_DIR/package.json"
 else
   echo "    skip (exists): $APP_DIR/package.json"
 fi
 
-BASE_REL="$(node -e 'console.log(require("node:path").relative(process.argv[1], process.argv[2]))' "$APP_DIR" "$SUBMODULE_PATH")"
 if [ ! -e "$APP_DIR/tsconfig.json" ]; then
   cat > "$APP_DIR/tsconfig.json" <<JSON
 {
@@ -292,11 +292,29 @@ add_workspace_pattern "$APP_DIR"
 git add -- .gitignore "$WORKSPACE_FILE" "$FN_FILE" "$APP_DIR"
 
 if [ "$RUN_INSTALL" -eq 1 ]; then
+  MISSING_DEV="$(node -e '
+const p = require("./package.json");
+const installed = { ...(p.dependencies || {}), ...(p.devDependencies || {}) };
+const wanted = { typescript: "typescript@^5.9.2", "@types/node": "@types/node@^24.7.0" };
+console.log(Object.entries(wanted).filter(([name]) => !installed[name]).map(([, spec]) => spec).join(" "));
+')"
+  if [ -n "$MISSING_DEV" ]; then
+    echo "==> adding workspace build devDependencies: $MISSING_DEV"
+    pnpm add -D -w $MISSING_DEV
+  fi
   echo "==> running pnpm install"
   pnpm install
+  echo "==> building $APP_NAME and its workspace dependencies"
+  pnpm --filter "$APP_NAME..." build
+  OPS_CLI="$(cd "$SUBMODULE_PATH/packages/ops-cli" && pwd)/dist/cli.js"
   if [ "$RUN_INIT" -eq 1 ] && [ ! -f "$APP_DIR/.veilgate-state/ca-private.pem" ]; then
+    if [ ! -f "$OPS_CLI" ]; then
+      echo "ops-cli build not found at $OPS_CLI; run build then:" >&2
+      echo "  (cd $APP_DIR && node \"$OPS_CLI\" init)" >&2
+      exit 1
+    fi
     echo "==> initialising local CA/session keys in $APP_DIR/.veilgate-state"
-    (cd "$APP_DIR" && pnpm --filter @veilgate/ops-cli exec veilgate-ops init)
+    (cd "$APP_DIR" && node "$OPS_CLI" init)
   fi
 fi
 

@@ -1,6 +1,6 @@
 {
   "name": "@veilgate/storage-aliyun-oss",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "license": "Apache-2.0",
   "type": "module",
   "description": "Dependency-free Aliyun OSS ObjectStore adapter for Veilgate, using WebCrypto and fetch for OSS V4 signing.",

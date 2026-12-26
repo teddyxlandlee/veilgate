@@ -64,6 +64,13 @@ describe('parseArgs', () => {
     expect(() => parseArgs(['--dir'])).toThrow(/requires a value/);
     expect(() => parseArgs(['--dry-run=falsex'])).toThrow(/expects true or false/);
   });
+
+  it('ignores a leading -- separator forwarded by pnpm run', () => {
+    expect(parseArgs(['--', 'cert', 'issue', '--sub', 'alice'])).toEqual({
+      positionals: ['cert', 'issue'],
+      flags: { sub: 'alice' }
+    });
+  });
 });
 
 describe('key and certificate lifecycle', () => {

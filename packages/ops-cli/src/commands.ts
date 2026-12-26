@@ -59,9 +59,11 @@ export interface ParsedArgs {
 export function parseArgs(tokens: readonly string[]): ParsedArgs {
   const flags: Record<string, string | boolean> = {};
   const positionals: string[] = [];
+  // `pnpm run <script> -- <args>` may forward a leading `--` separator.
+  const args = tokens[0] === '--' ? tokens.slice(1) : tokens;
   let endOfFlags = false;
-  for (let i = 0; i < tokens.length; i += 1) {
-    const token = tokens[i] as string;
+  for (let i = 0; i < args.length; i += 1) {
+    const token = args[i] as string;
     if (endOfFlags) {
       positionals.push(token);
       continue;
@@ -95,7 +97,7 @@ export function parseArgs(tokens: readonly string[]): ParsedArgs {
     if (eq !== -1) {
       value = token.slice(eq + 1);
     } else {
-      const next = tokens[i + 1];
+      const next = args[i + 1];
       if (next !== undefined && !next.startsWith('--')) {
         value = next;
         i += 1;

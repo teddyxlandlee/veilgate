@@ -1,6 +1,6 @@
 {
   "name": "@veilgate/resources-flat",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "license": "Apache-2.0",
   "type": "module",
   "description": "Veilgate baseline resource module: flat files under a configurable URL mount and object-key prefix, with per-resolution cache and ETag options.",
