@@ -33,7 +33,10 @@ pnpm build
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/teddyxlandlee/veilgate/main/scripts/apply-cloudflare-example.sh -o /tmp/apply-veilgate.sh
-bash /tmp/apply-veilgate.sh --ref v0.1.3
+bash /tmp/apply-veilgate.sh --ref v0.1.4
+
+# 或直接通过管道执行（无需保存脚本文件）：
+curl -fsSL https://raw.githubusercontent.com/teddyxlandlee/veilgate/v0.1.4/scripts/apply-cloudflare-example.sh | bash -s -- --ref v0.1.4
 ```
 
 它会添加 Veilgate submodule、注册 pnpm workspace、生成 `functions/[[path]].ts` 与 `veilgate-pages/` 薄接线、追加 `.gitignore`，并可选在本地初始化 CA/会话密钥（默认 `<app-dir>/.veilgate-state/`）。之后从本文第 2 步继续，只需改配置。生产环境请将 `--ref` 固定到具体 tag 或 commit。

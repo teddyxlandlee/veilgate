@@ -11,7 +11,7 @@
 set -euo pipefail
 
 VEILGATE_REPO_URL="https://github.com/teddyxlandlee/veilgate.git"
-VEILGATE_REF="v0.1.3"
+VEILGATE_REF="v0.1.4"
 SUBMODULE_PATH="vendor/veilgate"
 APP_DIR="veilgate-pages"
 RUN_INSTALL=1
@@ -26,7 +26,7 @@ an existing Git + pnpm project. Run from the consumer project root.
 
 Options:
   --repo <url>       Veilgate Git repository (default: GitHub)
-  --ref <ref>        Tag, branch, or commit to check out (default: v0.1.3);
+  --ref <ref>        Tag, branch, or commit to check out (default: v0.1.4);
                      pin to a specific tag or commit for production
   --path <dir>       Submodule path (default: vendor/veilgate)
   --app-dir <dir>    Directory for the Pages glue app (default: veilgate-pages)
@@ -113,12 +113,33 @@ if node -e 'const p = require("./package.json"); process.exit(p.name === "veilga
   exit 1
 fi
 
+# This script is self-contained: it does not locate sibling files via
+# BASH_SOURCE, so `curl ... | bash` and `bash /tmp/apply-veilgate.sh` both work.
 echo "==> preparing Veilgate submodule"
-SETUP_ARGS=(--repo "$VEILGATE_REPO_URL" --ref "$VEILGATE_REF" --path "$SUBMODULE_PATH")
-if [ "$RUN_INSTALL" -eq 0 ]; then
-  SETUP_ARGS+=(--no-install)
+SUBMODULE_CONFIG_KEY="submodule.${SUBMODULE_PATH}.url"
+if [ -f .gitmodules ] && git config -f .gitmodules --get "$SUBMODULE_CONFIG_KEY" >/dev/null 2>&1; then
+  echo "    submodule already configured: $SUBMODULE_PATH"
+  git submodule update --init --recursive
+else
+  if [ -e "$SUBMODULE_PATH" ]; then
+    echo "$SUBMODULE_PATH already exists but is not a configured submodule" >&2
+    exit 1
+  fi
+  echo "    adding submodule $SUBMODULE_PATH"
+  git -c protocol.file.allow=always submodule add "$VEILGATE_REPO_URL" "$SUBMODULE_PATH"
 fi
-"$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/setup-git-submodule.sh" "${SETUP_ARGS[@]}"
+
+echo "    checking out $VEILGATE_REF"
+git -C "$SUBMODULE_PATH" fetch --tags --quiet origin
+if ! git -C "$SUBMODULE_PATH" checkout --quiet "$VEILGATE_REF" 2>/dev/null; then
+  if git -C "$SUBMODULE_PATH" rev-parse --verify --quiet "refs/remotes/origin/$VEILGATE_REF" >/dev/null; then
+    git -C "$SUBMODULE_PATH" checkout --quiet -B "$VEILGATE_REF" "origin/$VEILGATE_REF"
+  else
+    git -C "$SUBMODULE_PATH" fetch --quiet origin "$VEILGATE_REF"
+    git -C "$SUBMODULE_PATH" checkout --quiet FETCH_HEAD
+  fi
+fi
+git add -- .gitmodules "$SUBMODULE_PATH"
 
 EXAMPLE_SRC="$SUBMODULE_PATH/examples/cloudflare"
 if [ ! -f "$EXAMPLE_SRC/src/gateway.ts" ] || [ ! -f "$SUBMODULE_PATH/packages/ops-cli/package.json" ]; then
@@ -236,34 +257,37 @@ for pattern in ".veilgate-state/" ".dev.vars" ".wrangler/" "oss.env"; do
 done
 
 WORKSPACE_FILE="pnpm-workspace.yaml"
-WORKSPACE_PATTERN="$APP_DIR"
-if [ ! -f "$WORKSPACE_FILE" ]; then
-  cat > "$WORKSPACE_FILE" <<YAML
-packages:
-  - "$WORKSPACE_PATTERN"
-YAML
-elif ! grep -Fq -- "\"$WORKSPACE_PATTERN\"" "$WORKSPACE_FILE"; then
-  tmp_file="$(mktemp)"
-  if ! awk -v line="  - \"$WORKSPACE_PATTERN\"" '
-    BEGIN { inserted = 0 }
-    /^packages:[[:space:]]*$/ && !inserted {
-      print
-      print line
-      inserted = 1
-      next
-    }
-    { print }
-    END { if (!inserted) exit 2 }
-  ' "$WORKSPACE_FILE" > "$tmp_file"; then
+add_workspace_pattern() {
+  pattern="$1"
+  if [ ! -f "$WORKSPACE_FILE" ]; then
+    printf 'packages:\n  - "%s"\n' "$pattern" > "$WORKSPACE_FILE"
+    echo "    created $WORKSPACE_FILE: $pattern"
+  elif ! grep -Fq -- "\"$pattern\"" "$WORKSPACE_FILE"; then
+    tmp_file="$(mktemp)"
+    if ! awk -v line="  - \"$pattern\"" '
+      BEGIN { inserted = 0 }
+      /^packages:[[:space:]]*$/ && !inserted {
+        print
+        print line
+        inserted = 1
+        next
+      }
+      { print }
+      END { if (!inserted) exit 2 }
+    ' "$WORKSPACE_FILE" > "$tmp_file"; then
+      rm -f "$tmp_file"
+      echo "could not find a simple 'packages:' block in $WORKSPACE_FILE" >&2
+      echo "add this entry manually:" >&2
+      echo "  - \"$pattern\"" >&2
+      exit 1
+    fi
+    cat "$tmp_file" > "$WORKSPACE_FILE"
     rm -f "$tmp_file"
-    echo "could not find a simple 'packages:' block in $WORKSPACE_FILE" >&2
-    echo "add this entry manually:" >&2
-    echo "  - \"$WORKSPACE_PATTERN\"" >&2
-    exit 1
+    echo "    added to $WORKSPACE_FILE: $pattern"
   fi
-  cat "$tmp_file" > "$WORKSPACE_FILE"
-  rm -f "$tmp_file"
-fi
+}
+add_workspace_pattern "$SUBMODULE_PATH/packages/*"
+add_workspace_pattern "$APP_DIR"
 
 git add -- .gitignore "$WORKSPACE_FILE" "$FN_FILE" "$APP_DIR"
 

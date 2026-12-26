@@ -1,6 +1,6 @@
 {
   "name": "@veilgate/login-cert",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "license": "Apache-2.0",
   "type": "module",
   "description": "Reference Veilgate certificate login method with timestamped holder proof and revocation lookup.",
