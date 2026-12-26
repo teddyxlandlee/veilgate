@@ -35,14 +35,14 @@ Usage:
   veilgate-ops cert revoke <jti...>
   veilgate-ops cert publish-revoked [--oss-env FILE]
   veilgate-ops cert verify <certificate-file> [--issuer ISS]
-  veilgate-ops env export --public-host HOST --auth-host HOST [--oss-env FILE] [--out DIR]
+  veilgate-ops env export [--public-host HOST --auth-host HOST] [--oss-env FILE] [--out DIR]
                          [--site-key-prefix PREFIX] [--site-cache-policy POLICY] [--site-etag MODE]
   veilgate-ops upload --dir DIR [--prefix PREFIX] [--dry-run] [--delete] [--oss-env FILE]
 
 Common options:
   --state-dir DIR                 state root (default: <cwd>/.veilgate-state)
   --allow-external-state          confirm writing private keys outside <cwd>
-  --oss-env FILE                  env file with OSS_REGION/OSS_BUCKET/OSS_ACCESS_KEY_*
+  --oss-env FILE                  env file with OSS_* and optional PUBLIC_HOST/AUTH_HOST/SITE_*
 
 OSS variables (env or --oss-env):
   OSS_REGION, OSS_BUCKET, OSS_ACCESS_KEY_ID, OSS_ACCESS_KEY_SECRET,
@@ -329,19 +329,28 @@ async function handleEnv(
 ): Promise<void> {
   const action = args[0];
   if (action !== 'export') {
-    throw new OpsCliError('unknown-command', 'usage: veilgate-ops env export --public-host HOST --auth-host HOST');
+    throw new OpsCliError('unknown-command', 'usage: veilgate-ops env export [--public-host HOST --auth-host HOST] [--oss-env FILE]');
   }
   const root = resolveStateDir(io.cwd, stateOptions(flags));
+  const source = await ossEnv(io, flags);
+  const publicHost = stringFlag(flags, 'public-host') ?? source.PUBLIC_HOST?.trim();
+  const authHost = stringFlag(flags, 'auth-host') ?? source.AUTH_HOST?.trim();
+  if (!publicHost) {
+    throw new OpsCliError('missing-option', '--public-host or PUBLIC_HOST is required');
+  }
+  if (!authHost) {
+    throw new OpsCliError('missing-option', '--auth-host or AUTH_HOST is required');
+  }
   const files = await exportDeploymentEnv(
     root,
     {
-      publicHost: requireFlag(flags, 'public-host'),
-      authHost: requireFlag(flags, 'auth-host'),
-      oss: await ossEnv(io, flags),
+      publicHost,
+      authHost,
+      oss: source,
       outDir: stringFlag(flags, 'out'),
-      siteKeyPrefix: stringFlag(flags, 'site-key-prefix'),
-      siteCachePolicy: stringFlag(flags, 'site-cache-policy'),
-      siteEtag: stringFlag(flags, 'site-etag')
+      siteKeyPrefix: stringFlag(flags, 'site-key-prefix') ?? source.SITE_KEY_PREFIX?.trim(),
+      siteCachePolicy: stringFlag(flags, 'site-cache-policy') ?? source.SITE_CACHE_POLICY?.trim(),
+      siteEtag: stringFlag(flags, 'site-etag') ?? source.SITE_ETAG?.trim()
     },
     io
   );

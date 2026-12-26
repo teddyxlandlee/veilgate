@@ -22,6 +22,7 @@ export interface StateOptions {
   allowExternalState?: boolean;
 }
 
+/** Values accepted from process env or an `--oss-env` file. */
 export interface OssEnvInput {
   OSS_REGION?: string;
   OSS_BUCKET?: string;
@@ -29,4 +30,9 @@ export interface OssEnvInput {
   OSS_ACCESS_KEY_SECRET?: string;
   OSS_SECURITY_TOKEN?: string;
   OSS_ENDPOINT?: string;
+  PUBLIC_HOST?: string;
+  AUTH_HOST?: string;
+  SITE_KEY_PREFIX?: string;
+  SITE_CACHE_POLICY?: string;
+  SITE_ETAG?: string;
 }

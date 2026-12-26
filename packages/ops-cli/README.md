@@ -23,10 +23,10 @@ Veilgate 的运维命令行工具，提供证书管理、部署配置生成与 A
 | `cert revoke <jti...>` | 更新本地 `revoked.json` |
 | `cert publish-revoked` | 将 `_auth/revoked.json` 上传到 OSS 的认证命名空间使其生效 |
 | `cert verify <file>` | 用本地 CA 公钥验证证书签名与有效期 |
-| `env export --public-host HOST --auth-host HOST [--oss-env FILE]` | 生成 `auth.env` 与 `main.env`，按职责隔离签名私钥与验签公钥 |
+| `env export [--public-host HOST --auth-host HOST] [--oss-env FILE]` | 生成 `auth.env` 与 `main.env`，按职责隔离签名私钥与验签公钥 |
 | `upload --dir DIR [--prefix site/] [--dry-run] [--delete]` | 遍历本地目录并上传到 OSS 资源命名空间（会做键空间校验） |
 
-OSS 变量 (`OSS_REGION`、`OSS_BUCKET`、`OSS_ACCESS_KEY_ID`、`OSS_ACCESS_KEY_SECRET`、可选 `OSS_SECURITY_TOKEN`/`OSS_ENDPOINT`) 从进程环境变量或 `--oss-env FILE` 读取。
+OSS 变量 (`OSS_REGION`、`OSS_BUCKET`、`OSS_ACCESS_KEY_ID`、`OSS_ACCESS_KEY_SECRET`、可选 `OSS_SECURITY_TOKEN`/`OSS_ENDPOINT`) 从进程环境变量或 `--oss-env FILE` 读取。`--oss-env` 只是通用的 env 文件，`PUBLIC_HOST`、`AUTH_HOST` 与可选 `SITE_KEY_PREFIX`/`SITE_CACHE_POLICY`/`SITE_ETAG` 也可以放在同一文件中，省略对应命令行参数时会自动读取；显式传入的命令行参数优先。
 
 `env export` 生成的两个文件中：
 

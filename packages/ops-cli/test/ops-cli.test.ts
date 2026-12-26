@@ -181,6 +181,41 @@ describe('state containment and env export', () => {
     const verifyValue = /SESSION_VERIFY_KEYS=(.+)/.exec(mainEnv)![1]!.trim();
     await expect(importVerifyKey(verifyValue)).resolves.toBeDefined();
   });
+
+  it('reads PUBLIC_HOST/AUTH_HOST/SITE_* from --oss-env and lets flags override', async () => {
+    const cwd = await makeWorkspace();
+    await writeFile(
+      join(cwd, 'oss.env'),
+      [
+        'OSS_REGION=oss-cn-shanghai',
+        'OSS_BUCKET=demo-bucket',
+        'OSS_ACCESS_KEY_ID=ak',
+        'OSS_ACCESS_KEY_SECRET=sk',
+        'PUBLIC_HOST=www.example.com',
+        'AUTH_HOST=auth.example.com',
+        'SITE_ETAG=stored'
+      ].join('\n') + '\n'
+    );
+    const io = makeIO(cwd);
+    expect(await run(['init'], io)).toBe(0);
+    expect(await run(['env', 'export', '--oss-env', './oss.env'], io)).toBe(0);
+
+    const envDir = join(cwd, '.veilgate-state', 'env');
+    const authEnv = await readFile(join(envDir, 'auth.env'), 'utf8');
+    const mainEnv = await readFile(join(envDir, 'main.env'), 'utf8');
+    expect(authEnv).toContain('PUBLIC_HOST=www.example.com');
+    expect(authEnv).toContain('AUTH_HOST=auth.example.com');
+    expect(mainEnv).toContain('SITE_ETAG=stored');
+
+    expect(
+      await run(
+        ['env', 'export', '--oss-env', './oss.env', '--public-host', 'other.example.com', '--site-etag', 'none'],
+        io
+      )
+    ).toBe(0);
+    expect(await readFile(join(envDir, 'auth.env'), 'utf8')).toContain('PUBLIC_HOST=other.example.com');
+    expect(await readFile(join(envDir, 'main.env'), 'utf8')).toContain('SITE_ETAG=none');
+  });
 });
 
 describe('OSS upload', () => {

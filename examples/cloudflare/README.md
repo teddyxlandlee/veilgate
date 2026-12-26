@@ -95,6 +95,8 @@ pnpm --filter @veilgate/example-cloudflare ops -- env export \
 - `main.env`：`SESSION_VERIFY_KEYS`、`AUTH_BRIDGE_CREDENTIAL`、`SITE_*`、拓扑与 OSS 变量；
 - 两个文件都不含 CA 私钥与用户私钥；**不要把 `auth.env` 导入主站项目**。
 
+`--public-host` 与 `--auth-host` 也可以直接写在 `oss.env`（或进程环境变量）中，此时命令可简化为 `veilgate-ops env export --oss-env ./oss.env`；命令行参数优先于文件。
+
 完整变量说明见 [`.env.example`](.env.example) 与根目录 [README](../../README.md#环境变量)。可选 `SITE_KEY_PREFIX`（默认 `site/`）、`SITE_CACHE_POLICY`（`revalidate` / `immutable` / JSON 策略）、`SITE_ETAG`（`content` / `stored` / `none`）都只改配置即可生效。
 
 ## 4. 部署两个 Pages 项目
