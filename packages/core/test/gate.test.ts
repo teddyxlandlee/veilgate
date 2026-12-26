@@ -101,6 +101,7 @@ describe('gate and auth-handler ordering', () => {
       expect(await response.text()).toBe(baseline);
       expect(response.headers.get('cache-control')).toBe('no-store');
       expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
+      expect(response.headers.get('etag')).toBeNull();
     }
     expect(module.calls).toBe(0);
     expect(store.readCount).toBe(0);
@@ -473,6 +474,241 @@ describe('gate and auth-handler ordering', () => {
     );
     expect(response.status).toBe(404);
     expect(await response.text()).not.toContain('HACKED');
+  });
+});
+
+describe('cache options and validators', () => {
+  it('serves structured private cache policies and rejects malformed ones', async () => {
+    const config = makeConfig();
+    const keys = await makeKeys();
+    const cookie = await makeCookie(keys, config);
+    const baseline = await unifiedNotFound(config).text();
+
+    for (const [policy, expected] of [
+      [{ maxAgeSeconds: 120 }, 'private, max-age=120'],
+      [{ maxAgeSeconds: 120, immutable: true }, 'private, max-age=120, immutable'],
+      [
+        { maxAgeSeconds: 120, staleWhileRevalidateSeconds: 30 },
+        'private, max-age=120, stale-while-revalidate=30'
+      ]
+    ] as const) {
+      const module = countingModule(
+        {
+          kind: 'synthetic',
+          body: 'cached',
+          contentType: 'text/plain',
+          cachePolicy: policy
+        },
+        ['/files']
+      );
+      const ctx = makeContext({
+        config,
+        store: new MemoryObjectStore(),
+        verifyKeys: [keys.publicSpki],
+        modules: [module]
+      });
+      const response = await handle(request('/files/a', { cookie }), ctx);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('cache-control')).toBe(expected);
+      expect(response.headers.get('cache-control')).not.toContain('public');
+      expect(response.headers.get('vary')).toContain('Cookie');
+    }
+
+    const invalid = countingModule(
+      {
+        kind: 'synthetic',
+        body: 'cached',
+        contentType: 'text/plain',
+        cachePolicy: { maxAgeSeconds: 0 }
+      },
+      ['/files']
+    );
+    const invalidCtx = makeContext({
+      config,
+      store: new MemoryObjectStore(),
+      verifyKeys: [keys.publicSpki],
+      modules: [invalid]
+    });
+    const rejected = await handle(request('/files/a', { cookie }), invalidCtx);
+    expect(rejected.status).toBe(404);
+    expect(await rejected.text()).toBe(baseline);
+    expect(rejected.headers.get('etag')).toBeNull();
+  });
+
+  it('uses a trusted stored ETag for GET and HEAD without reading the body when it can', async () => {
+    const config = makeConfig();
+    const keys = await makeKeys();
+    const cookie = await makeCookie(keys, config);
+    const store = new MemoryObjectStore({
+      initial: {
+        'files/a.txt': {
+          body: 'secret bytes',
+          contentType: 'text/plain',
+          etag: 'stored-tag-1'
+        }
+      }
+    });
+    const module = countingModule(
+      { kind: 'object', key: 'files/a.txt', etag: 'stored' },
+      ['/files']
+    );
+    const ctx = makeContext({
+      config,
+      store,
+      verifyKeys: [keys.publicSpki],
+      modules: [module]
+    });
+
+    store.clearReadLog();
+    const first = await handle(request('/files/a.txt', { cookie }), ctx);
+    expect(first.status).toBe(200);
+    expect(first.headers.get('etag')).toBe('"stored-tag-1"');
+    expect(await first.text()).toBe('secret bytes');
+    expect(store.readLog.map((entry) => entry.method)).toEqual(['get']);
+
+    store.clearReadLog();
+    const revalidated = await handle(
+      request('/files/a.txt', {
+        cookie,
+        headers: { 'if-none-match': '"stored-tag-1"' }
+      }),
+      ctx
+    );
+    expect(revalidated.status).toBe(304);
+    expect(await revalidated.text()).toBe('');
+    expect(revalidated.headers.get('etag')).toBe('"stored-tag-1"');
+    expect(revalidated.headers.get('cache-control')).toBe('private, no-cache');
+    expect(revalidated.headers.get('vary')).toContain('Cookie');
+    expect(store.readLog.map((entry) => entry.method)).toEqual(['head']);
+
+    store.clearReadLog();
+    const stale = await handle(
+      request('/files/a.txt', {
+        cookie,
+        headers: { 'if-none-match': '"some-other-tag"' }
+      }),
+      ctx
+    );
+    expect(stale.status).toBe(200);
+    expect(stale.headers.get('etag')).toBe('"stored-tag-1"');
+    expect(store.readLog.map((entry) => entry.method)).toEqual(['head', 'get']);
+
+    store.clearReadLog();
+    const head = await handle(
+      request('/files/a.txt', { cookie, method: 'HEAD' }),
+      ctx
+    );
+    expect(head.status).toBe(200);
+    expect(await head.text()).toBe('');
+    expect(head.headers.get('etag')).toBe('"stored-tag-1"');
+    expect(head.headers.get('content-length')).toBe(String('secret bytes'.length));
+    expect(store.readLog.map((entry) => entry.method)).toEqual(['head']);
+  });
+
+  it('falls back to hashing when a stored ETag is absent or unsafe', async () => {
+    const config = makeConfig();
+    const keys = await makeKeys();
+    const cookie = await makeCookie(keys, config);
+    const store = new MemoryObjectStore({
+      initial: {
+        'files/a.txt': {
+          body: 'secret bytes',
+          contentType: 'text/plain',
+          etag: 'bad"tag'
+        }
+      }
+    });
+    const module = countingModule(
+      { kind: 'object', key: 'files/a.txt', etag: 'stored' },
+      ['/files']
+    );
+    const ctx = makeContext({
+      config,
+      store,
+      verifyKeys: [keys.publicSpki],
+      modules: [module]
+    });
+
+    store.clearReadLog();
+    const first = await handle(request('/files/a.txt', { cookie }), ctx);
+    expect(first.status).toBe(200);
+    const etag = first.headers.get('etag');
+    expect(etag).toMatch(/^"vg-[0-9a-f]{32}"$/);
+    expect(store.readLog.map((entry) => entry.method)).toEqual(['get']);
+
+    store.clearReadLog();
+    const revalidated = await handle(
+      request('/files/a.txt', {
+        cookie,
+        headers: { 'if-none-match': etag as string }
+      }),
+      ctx
+    );
+    expect(revalidated.status).toBe(304);
+    expect(revalidated.headers.get('etag')).toBe(etag);
+    expect(store.readLog.map((entry) => entry.method)).toEqual(['head', 'get']);
+  });
+
+  it('allows ETag mode none without offering a validator or a 304', async () => {
+    const config = makeConfig();
+    const keys = await makeKeys();
+    const cookie = await makeCookie(keys, config);
+    const store = new MemoryObjectStore({
+      initial: {
+        'files/a.txt': {
+          body: 'secret bytes',
+          contentType: 'text/plain',
+          etag: 'stored-tag-1'
+        }
+      }
+    });
+    const module = countingModule(
+      { kind: 'object', key: 'files/a.txt', etag: 'none' },
+      ['/files']
+    );
+    const ctx = makeContext({
+      config,
+      store,
+      verifyKeys: [keys.publicSpki],
+      modules: [module]
+    });
+
+    const response = await handle(
+      request('/files/a.txt', {
+        cookie,
+        headers: { 'if-none-match': '*' }
+      }),
+      ctx
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('etag')).toBeNull();
+    expect(response.headers.get('cache-control')).toBe('private, no-cache');
+    expect(await response.text()).toBe('secret bytes');
+  });
+
+  it('rejects an unknown ETag mode before touching storage', async () => {
+    const config = makeConfig();
+    const keys = await makeKeys();
+    const cookie = await makeCookie(keys, config);
+    const store = new MemoryObjectStore({
+      initial: { 'files/a.txt': { body: 'secret bytes', contentType: 'text/plain' } }
+    });
+    const module = countingModule(
+      { kind: 'object', key: 'files/a.txt', etag: 'public' as never },
+      ['/files']
+    );
+    const ctx = makeContext({
+      config,
+      store,
+      verifyKeys: [keys.publicSpki],
+      modules: [module]
+    });
+    store.clearReadLog();
+    const response = await handle(request('/files/a.txt', { cookie }), ctx);
+    expect(response.status).toBe(404);
+    expect(await response.text()).toBe(await unifiedNotFound(config).text());
+    expect(response.headers.get('etag')).toBeNull();
+    expect(store.readLog).toEqual([]);
   });
 });
 

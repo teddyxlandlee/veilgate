@@ -18,7 +18,7 @@ pnpm workspace 中直接使用 `@veilgate/*` 子包。这个方式不需要把�
 在已经初始化的消费项目根目录执行：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/teddyxlandlee/veilgate/v0.1.1/scripts/setup-git-submodule.sh -o /tmp/setup-veilgate.sh
+curl -fsSL https://raw.githubusercontent.com/teddyxlandlee/veilgate/v0.1.2/scripts/setup-git-submodule.sh -o /tmp/setup-veilgate.sh
 bash /tmp/setup-veilgate.sh
 ```
 
@@ -28,14 +28,14 @@ bash /tmp/setup-veilgate.sh
 也可以直接运行仓库里的脚本：
 
 ```bash
-bash /path/to/veilgate/scripts/setup-git-submodule.sh --ref v0.1.1
+bash /path/to/veilgate/scripts/setup-git-submodule.sh --ref v0.1.2
 ```
 
 可用参数：
 
 ```text
 --repo <url>        Veilgate Git 仓库地址（默认 GitHub）
---ref <ref>         tag、分支或 commit（默认 v0.1.1）
+--ref <ref>         tag、分支或 commit（默认 v0.1.2）
 --path <dir>        submodule 路径（默认 vendor/veilgate）
 --no-install        不执行 pnpm install
 ```
@@ -51,8 +51,6 @@ my-site/
 ├── pnpm-workspace.yaml
 ├── package.json
 ├── tsconfig.json
-├── netlify.toml
-├── netlify/edge-functions/gateway.ts
 ├── src/
 ├── public/
 └── vendor/
@@ -63,7 +61,8 @@ my-site/
         │   ├── login-cert/
         │   ├── resources-flat/
         │   ├── platform-netlify/
-        │   └── platform-cloudflare/
+        │   ├── platform-cloudflare/
+        │   └── storage-aliyun-oss/
         ├── scripts/
         └── tsconfig.base.json
 ```
@@ -77,8 +76,8 @@ my-site/
 
 ```bash
 cd /path/to/veilgate
-git tag v0.1.1
-git push origin v0.1.1
+git tag v0.1.2
+git push origin v0.1.2
 ```
 
 然后在消费项目根目录添加 submodule：
@@ -87,10 +86,10 @@ git push origin v0.1.1
 cd /path/to/my-site
 git submodule add https://github.com/teddyxlandlee/veilgate.git vendor/veilgate
 cd vendor/veilgate
-git checkout v0.1.1
+git checkout v0.1.2
 cd ../..
 git add .gitmodules vendor/veilgate
-git commit -m "Pin veilgate v0.1.1"
+git commit -m "Pin veilgate v0.1.2"
 ```
 
 submodule 实际记录的是 **commit hash**，tag 只是选择 commit 的方便方式。需要固定到
@@ -150,10 +149,8 @@ Veilgate 各子包内部的 `@veilgate/core: workspace:*` 也会被同一个 wor
   "private": true,
   "type": "module",
   "dependencies": {
-    "@netlify/blobs": "^10.7.9",
     "@veilgate/auth": "workspace:*",
     "@veilgate/core": "workspace:*",
-    "@veilgate/login-cert": "workspace:*",
     "@veilgate/platform-netlify": "workspace:*",
     "@veilgate/resources-flat": "workspace:*"
   },
@@ -168,13 +165,13 @@ Veilgate 各子包内部的 `@veilgate/core: workspace:*` 也会被同一个 wor
 
 - `@veilgate/core`：存储、配置、`RuntimeContext` 等；
 - `@veilgate/auth`：认证运行时和会话桥；
-- `@veilgate/login-cert`：证书登录；
 - `@veilgate/platform-netlify`：Netlify Edge Function 入口；
 - `@veilgate/resources-flat`：受保护资源模块；
-- `@netlify/blobs`：示例中的 Netlify Blobs 存储适配器。
 
-不使用某一部分时可以删除对应依赖。例如不用证书登录就去掉 `@veilgate/login-cert`，
-不用示例中的 Blobs 适配器就去掉 `@netlify/blobs`。
+不使用某一部分时可以删除对应依赖。例如需要证书登录时再加 `@veilgate/login-cert`，
+使用 Cloudflare 入口时再加 `@veilgate/platform-cloudflare`，使用 Aliyun OSS 时再加
+`@veilgate/storage-aliyun-oss`。平台适配器或对象存储适配器只依赖
+`@veilgate/core`，不会把平台代码带进核心。
 
 `typescript` 和 `@types/node` 是消费项目自己的构建依赖。Veilgate 子包不声明它们，
 因为 Veilgate 仓库原本依赖根目录的 devDependencies；把子包放进消费项目 workspace 后，
@@ -197,44 +194,30 @@ pnpm --filter my-site... build
 构建产物会出现在 `vendor/veilgate/packages/*/dist/` 中。Veilgate 的 `.gitignore`
 已经忽略这些目录，因此不会污染 submodule。
 
-## 5. Netlify 配置
+## 5. 站点入口与平台部署
 
-站点入口可以继续沿用 [`examples/netlify`](../examples/netlify) 的写法，但需要把
-原来相对于 Veilgate monorepo 根目录的路径改成消费项目自己的路径：
+站点入口由消费项目自己维护。入口文件只需要创建平台的运行时服务、组装
+`RuntimeContext`，再把请求交给 `@veilgate/core` 的 `handle(request, ctx)`；平台相关
+逻辑留在 `@veilgate/platform-*` 适配器里，不要复制进核心或资源模块。
 
-```toml
-[build]
-  command = "pnpm --filter my-site... build"
-  publish = "public"
-  edge_functions = "netlify/edge-functions"
+例如 Netlify 项目可以创建 `netlify/edge-functions/gateway.ts` 并导出
+`createNetlifyGateway(...)` 的返回值；Cloudflare 项目可以创建
+`functions/[[path]].ts` 并导出 `createCloudflarePagesFunction(...)` 的返回值。具体
+组装方式见各适配器的导出类型和根目录 README 的“接入自己的项目”一节。
 
-[build.environment]
-  NODE_VERSION = "22"
+消费项目根目录的 `tsconfig.json` 可以继承 submodule 中的基础配置：
 
-[[edge_functions]]
-  function = "gateway"
-  path = "/*"
+```json
+{
+  "extends": "./vendor/veilgate/tsconfig.base.json"
+}
 ```
 
-如果从 [`examples/netlify`](../examples/netlify) 复制模板：
+也可以把需要的编译选项复制到消费项目自己的 `tsconfig.json` 中。
+`pnpm --filter my-site... build` 会先构建站点依赖的 Veilgate 子包，再构建站点本身。
 
-1. 把 `examples/netlify` 的内容放到消费项目根目录，或按自己的目录结构调整；
-2. 修改 `package.json` 的包名（例如 `my-site`）；
-3. 在 `dependencies` 中保留 `workspace:*`，并加入站点需要的 Veilgate 包；
-4. 补上 `typescript`、`@types/node` 等 devDependencies；
-5. 修改 `netlify.toml` 中的 filter、`publish` 和 `edge_functions` 路径；
-6. 修改 `tsconfig.json` 的继承路径。原模板是：
-   ```json
-   "extends": "../../tsconfig.base.json"
-   ```
-   放到消费项目根目录后可改为：
-   ```json
-   "extends": "./vendor/veilgate/tsconfig.base.json"
-   ```
-   或者直接把需要的编译选项复制到消费项目的 `tsconfig.json` 中。
-
-Netlify 支持在构建时拉取 submodule。submodule 仓库是私有时，需要给 Netlify 的
-GitHub 集成相应的仓库访问权限，否则克隆会失败。
+如果部署平台在构建时克隆仓库，需要确保它有 submodule 的访问权限；私有仓库还要
+配置相应的访问凭据。
 
 ## 6. 更新 Veilgate
 
@@ -260,7 +243,7 @@ pnpm 支持以下 Git 子目录写法：
 
 ```json
 {
-  "@veilgate/core": "github:teddyxlandlee/veilgate#v0.1.1&path:/packages/core"
+  "@veilgate/core": "github:teddyxlandlee/veilgate#v0.1.2&path:/packages/core"
 }
 ```
 

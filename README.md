@@ -4,7 +4,7 @@ Veilgate 是一组平台无关的 TypeScript 包，用来给网站或文件加�
 
 登录方式可替换：核心只认部署自己签发的会话，用户名密码、OIDC、WebAuthn 或证书登录都可以作为 `LoginMethod` 接入。
 
-> **范围说明**：Veilgate 只回答“是否登录”，不提供“哪个用户能访问哪个资源”的授权（ACL）。本仓库包含可复用库、测试套件、可直接部署的 [Netlify 参考示例](examples/netlify)，以及仅供本地体验的 [最小示例](examples/minimal)。
+> **范围说明**：Veilgate 只回答“是否登录”，不提供“哪个用户能访问哪个资源”的授权（ACL）。本仓库包含可复用库、测试套件，以及仅供本地体验的 [最小示例](examples/minimal)。
 
 ## 目录
 
@@ -12,6 +12,8 @@ Veilgate 是一组平台无关的 TypeScript 包，用来给网站或文件加�
 - [快速开始](#快速开始)
 - [使用指南](#使用指南)
   - [提供受保护资源](#提供受保护资源)
+  - [Aliyun OSS 适配器](#aliyun-oss-适配器)
+  - [缓存、ETag 与条件请求](#缓存etag-与条件请求)
   - [接入自己的项目](#接入自己的项目)
   - [以 Git submodule 接入（不发布 npm）](docs/git-submodule.md)
   - [登录方法与登录面板](#登录方法与登录面板)
@@ -20,7 +22,6 @@ Veilgate 是一组平台无关的 TypeScript 包，用来给网站或文件加�
   - [环境变量](#环境变量)
 - [项目结构](#项目结构)
   - [包一览](#包一览)
-  - [Netlify 示例组成](#netlify-示例组成)
   - [请求生命周期](#请求生命周期)
 - [开发与测试](#开发与测试)
 - [安全边界与已知限制](#安全边界与已知限制)
@@ -38,17 +39,14 @@ Veilgate 是一组平台无关的 TypeScript 包，用来给网站或文件加�
 - Node.js 20 或更高版本
 - pnpm
 
-### 部署参考示例
-
-要部署一个可用的 Veilgate 站点，直接用 [`examples/netlify`](examples/netlify)：它包含证书登录、推荐的 `auth-origin` + `main-callback` 拓扑、Netlify Blobs 存储、示例受保护页面和完整的环境变量模板。
+### 安装与构建
 
 ```bash
 pnpm install
 pnpm build
-pnpm --filter @veilgate/example-netlify credentials
 ```
 
-凭据生成后，按 [Netlify 示例 README](examples/netlify/README.md) 导入站点、填环境变量、绑定两个自定义域名即可。
+仓库目前不发布 npm 包；接入自己的项目时，请使用 [Git submodule + pnpm workspace](docs/git-submodule.md)，或把需要的 `packages/*` 直接纳入自己的 workspace。
 
 ### 只在本地看一眼效果
 
@@ -76,20 +74,76 @@ new FlatFilesModule({
 
 `indexFile` 让目录请求（如 `/` 或 `/sub/`）映射到 `index.html`。存储里的每个资源都是“登录后公开”：任何持有有效会话的人都能读取。**不要把密钥、`.env` 或私有数据放进资源存储**；如果需要按用户或按资源授权，需要另外设计 ACL。
 
-Netlify 示例提供了可直接改用的起点：[`src/site.ts`](examples/netlify/src/site.ts) 是内置的受保护页面，[`src/runtime.ts`](examples/netlify/src/runtime.ts) 中的 `defaultSiteStore()` 负责提供资源存储，[`src/netlify-blobs.ts`](examples/netlify/src/netlify-blobs.ts) 则是 Netlify Blobs 适配器。换成自己的文件时，改这几处即可，无需改核心代码。
+对象存储适配器是 `ObjectStore` 端口的具体实现：核心提供 `MemoryObjectStore`，Cloudflare 包提供 R2 适配器，[`@veilgate/storage-aliyun-oss`](packages/storage-aliyun-oss) 提供 Aliyun OSS 适配器。换成自己的存储时，只需要实现 `ObjectReader` 与 `ObjectWriter`，无需改核心代码。
 
 如果是纯本地体验，也可以直接编辑 [`examples/minimal/site/`](examples/minimal/site) 后重启 `pnpm example`。
 
+### Aliyun OSS 适配器
+
+[`@veilgate/storage-aliyun-oss`](packages/storage-aliyun-oss) 实现 `ObjectStore`，不依赖 `ali-oss`、平台全局或 Node 内置模块，只用 `fetch` 和 WebCrypto 实现 OSS V4（`OSS4-HMAC-SHA256`）签名。
+
+```ts
+import { createAliyunOssObjectStore } from '@veilgate/storage-aliyun-oss';
+
+const siteStore = createAliyunOssObjectStore({
+  region: 'oss-cn-shanghai',
+  bucket: 'my-bucket',
+  credentials: {
+    accessKeyId: env.OSS_ACCESS_KEY_ID,
+    accessKeySecret: env.OSS_ACCESS_KEY_SECRET,
+    ...(env.OSS_SECURITY_TOKEN ? { securityToken: env.OSS_SECURITY_TOKEN } : {})
+  },
+  // 可选：加速端点或测试端点；region 仍用于签名。
+  // endpoint: 'https://oss-accelerate.aliyuncs.com'
+});
+```
+
+- `region` 可传端点标签（`oss-cn-shanghai`）或 region ID（`cn-shanghai`）；签名 scope 始终使用去掉 `oss-` 前缀的 region ID。
+- 寻址固定为 virtual-hosted 风格（`<bucket>.<region>.aliyuncs.com`）；`endpoint` 只替换服务端点，不会改变 bucket 寻址或签名 region。
+- `x-oss-content-sha256` 固定为 `UNSIGNED-PAYLOAD`；`put` 的 `cacheControl` 透传为 `Cache-Control` 请求头；`list(prefix)` 在内部完成 `ListObjectsV2` 的 continuation-token 分页。
+- `ObjectReader.head()` 发 `HEAD`，`get()`/`stream()` 发 `GET`；每次请求在发送前重新签名，签名和 `fetch` 共用同一个 method，不缓存或复用跨 method 的已签名请求。适配器同时设置 `cache: 'no-store'` 与 `redirect: 'manual'`，避免平台缓存合并 GET/HEAD 或重定向改变 method。不要把签名请求指向会改写 HTTP 方法的 CDN 或代理；应使用 OSS 直连端点或 accelerate 端点。
+- 错误按端口归一化：`404` 或 `NoSuchKey` → `ObjectNotFoundError`，其余 → `ObjectStoreUnavailableError`；错误消息只保留状态码、OSS 错误码或错误名，不包含 AccessKey、SecurityToken、签名或响应正文。
+
+### 缓存、ETag 与条件请求
+
+缓存策略由资源模块在 `Resolution` 上逐响应声明，唯一产出点是 `packages/core/src/gate.ts` 与 `cache.ts`。没有部署级 env 全局开关：`immutable` 和长缓存是对具体字节的声明，不应该用一个全局变量影响全站。核心始终强制 `private` 与 `Vary: Cookie`，统一 404 始终 `no-store` 且没有 ETag，鉴权失败不会进入表示层。
+
+`FlatFilesModule` 可以直接设置：
+
+```ts
+new FlatFilesModule({
+  mount: '/',
+  keyPrefix: 'site/',
+  indexFile: 'index.html',
+  cachePolicy: { maxAgeSeconds: 3600, staleWhileRevalidateSeconds: 60 },
+  etag: 'content'
+})
+```
+
+`cachePolicy` 的取值：
+
+- 省略或 `'revalidate'`：`private, no-cache`。
+- `'immutable'`：`private, max-age=31536000, immutable`。
+- 结构化值 `{ maxAgeSeconds, immutable?, staleWhileRevalidateSeconds? }`：`maxAgeSeconds` 必须是 1 到 31536000 的整数，`immutable` 与 `staleWhileRevalidateSeconds` 不能同时使用。完整响应头仍由 core 生成，不接受原始 `Cache-Control` 字符串，也不提供 `public` 或 `s-maxage`。
+
+`etag` 的取值：
+
+- `'content'`（默认）：对实际要发送的字节计算 `"vg-<sha256[:32]>"`；可靠，但 304 仍需读取对象。
+- `'stored'`：显式信任 `ObjectStore` 返回的 ETag。条件 GET/HEAD 可以在 `head()` 命中时直接返回 304，不读对象正文；ETag 缺失或格式不安全时自动回退到内容哈希。只有确认适配器的 ETag 能代表当前表示时才使用。
+- `'none'`：不发送 ETag，`If-None-Match` 不会产生 304。
+
+`Resolution.cacheKey` 与 `RuntimeContext.cache` 目前仍保留为未启用的设计缝：gate 不读取它们。若要让鉴权后的对象缓存真正跳过对象存储，需要单独设计缓存键、失效以及按会话/租户隔离的规则；本轮不把缓存正文引入门禁路径。
+
 ### 接入自己的项目
 
-按下面四步把 Veilgate 接进自己的项目；完整可运行、面向部署的参考实现是 [`examples/netlify/src/runtime.ts`](examples/netlify/src/runtime.ts) 和 [`examples/netlify/src/gateway.ts`](examples/netlify/src/gateway.ts)。
+按下面四步把 Veilgate 接进自己的项目。下面的代码只展示接线方式；登录方式、存储、域名拓扑和平台入口都需要由你的项目自己选择。
 
 1. **实现登录方法**：实现 `LoginMethod.verifyLogin()`，或使用现成的适配器。登录方法只负责验证凭证并返回 `{ sub, jti, method }`，不能直接签发会话。
-2. **选择存储与资源模块**：`ObjectStore` 提供对象的读/写/list 操作；`FlatFilesModule` 是最小的文件映射模块。核心提供内存存储 `MemoryObjectStore`，Cloudflare 包提供 R2 适配器。
+2. **选择存储与资源模块**：`ObjectStore` 提供对象的读/写/list 操作；`FlatFilesModule` 是最小的文件映射模块。核心提供内存存储 `MemoryObjectStore`，Cloudflare 包提供 R2 适配器，Aliyun OSS 包提供 OSS 适配器。
 3. **组装 `RuntimeContext`**：配置由环境变量或部署配置解析；认证运行时处理 `/_auth/*`，资源路由器处理登录后的请求。
 4. **接入平台入口**：生产环境使用 [`@veilgate/platform-netlify`](packages/platform-netlify) 或 [`@veilgate/platform-cloudflare`](packages/platform-cloudflare)；本地 Node 可自行写一层 `node:http` 到 Web `Request`/`Response` 的转换。各入口最终只调用 `handle(request, ctx)`。
 
-核心接线如下，完整版本见 [`examples/netlify`](examples/netlify)。以下代码假设作用域中已准备好 `env`、`login`、`authStore`、`siteStore`、`fetch`、`cache` 和 `log`：
+核心接线如下。以下代码假设作用域中已准备好 `env`、`login`、`authStore`、`siteStore`、`fetch`、`cache` 和 `log`：
 
 ```ts
 import {
@@ -147,14 +201,14 @@ const response = await handle(request, ctx);
 `createAuthRuntimeFromEnv()` 读取 `SESSION_SIGNING_KEY`；门禁与主站会话桥只接收 `SESSION_VERIFY_KEYS` 中的公钥。**不要把签名私钥传给资源模块或平台入口。**
 
 如果不想把 `@veilgate/*` 发布到 npm，可以把 Veilgate 作为 Git submodule 引入消费项目，
-并把 `packages/*` 纳入消费项目的 pnpm workspace。完整步骤、Netlify 配置和升级方式见
+并把 `packages/*` 纳入消费项目的 pnpm workspace。完整步骤、构建与升级方式见
 [`docs/git-submodule.md`](docs/git-submodule.md)。也可以用
 [`scripts/setup-git-submodule.sh`](scripts/setup-git-submodule.sh) 自动完成 submodule 和
 workspace 配置。
 
 ### 登录方法与登录面板
 
-`@veilgate/auth` 提供 `/_auth/*` 路由、会话签发、注销和跨 origin 会话桥，但不限定登录方式。`@veilgate/login-cert` 是可选的 Ed25519 证书登录适配器：浏览器持有私钥、管理员签发证书，登录时由浏览器签名、服务端验证；[`examples/netlify`](examples/netlify) 就使用它，**默认内置的面板也是为它准备的**。
+`@veilgate/auth` 提供 `/_auth/*` 路由、会话签发、注销和跨 origin 会话桥，但不限定登录方式。`@veilgate/login-cert` 是可选的 Ed25519 证书登录适配器：浏览器持有私钥、管理员签发证书，登录时由浏览器签名、服务端验证。**默认内置的面板是为证书登录准备的**。
 
 如果使用其他 `LoginMethod`，需要通过 `panelAssets` 传入自己的面板（HTML、JS、CSS）；自定义面板的最小写法见 [`examples/minimal/panel`](examples/minimal/panel)。
 
@@ -176,8 +230,6 @@ main.example                           auth.main.example
 - 主站 `/_auth/complete` 收到一次性登录 code 后，由服务端到 auth origin 交换会话，再设置 host-only 的 `__Host-` Cookie。
 - 门禁只验证会话，不验证用户证书，也不读取吊销列表。
 - 使用 `AUTH_MODE=auth-origin`、`SESSION_HANDOFF=main-callback`；`domain-cookie` 仅作为旧部署的兼容选项，会把主域的所有子域纳入信任范围。
-
-完整可运行、可直接部署的参考项目见 [`examples/netlify`](examples/netlify)：它使用 `@veilgate/login-cert`、同一站点绑定两个域名、Netlify Blobs 保存一次性登录码，并附带 [`examples/netlify/.env.example`](examples/netlify/.env.example)。部署步骤和登录操作见 [它的 README](examples/netlify/README.md)。
 
 同源模式仍然可用，但只适合登录方式不在该 origin 保存可复用浏览器秘密、或明确禁止资源执行脚本的场景。
 
@@ -201,6 +253,11 @@ main.example                           auth.main.example
 
 证书登录适配器的 CA 公钥、吊销列表等参数由该适配器自己的选项提供，不属于核心环境变量。
 
+Aliyun OSS 适配器的 `region`、`bucket`、`credentials` 与可选 `endpoint` 也由
+`createAliyunOssObjectStore()` 的选项提供，不属于核心环境变量；部署时可以自行从
+`OSS_REGION`、`OSS_BUCKET`、`OSS_ACCESS_KEY_ID`、`OSS_ACCESS_KEY_SECRET`、
+`OSS_SECURITY_TOKEN`、`OSS_ENDPOINT` 等变量组装这些选项。
+
 ## 项目结构
 
 ### 包一览
@@ -210,34 +267,11 @@ main.example                           auth.main.example
 | [`@veilgate/core`](packages/core) | 配置与拓扑校验、传输策略、路径分类、会话 JWT、统一 404、存储端口与键空间隔离、资源路由器、`handle()`。不依赖平台或存储供应商。 |
 | [`@veilgate/auth`](packages/auth) | `/_auth/*` 路由、面板托管、登录方法接口、会话签发、一次性 code、主站会话桥。 |
 | [`@veilgate/login-cert`](packages/login-cert) | 可选的 Ed25519 证书登录适配器与证书签发/验证工具。 |
-| [`@veilgate/resources-flat`](packages/resources-flat) | 最小的扁平文件资源模块，支持安全路径映射和可选目录索引。 |
+| [`@veilgate/resources-flat`](packages/resources-flat) | 最小的扁平文件资源模块，支持安全路径映射、可选目录索引，以及逐资源的 cache/ETag 选项。 |
 | [`@veilgate/platform-netlify`](packages/platform-netlify) | Netlify Edge Function 薄适配器。 |
 | [`@veilgate/platform-cloudflare`](packages/platform-cloudflare) | Cloudflare Pages/Worker 薄适配器及 R2 对象存储适配器。 |
-| [`@veilgate/example-netlify`](examples/netlify) | 可直接部署到 Netlify 的参考实现：`login-cert`、`auth-origin` + `main-callback`、Netlify Blobs 登录码与吊销列表存储、`.env.example`。 |
+| [`@veilgate/storage-aliyun-oss`](packages/storage-aliyun-oss) | 无 SDK 依赖的 Aliyun OSS 对象存储适配器，使用 WebCrypto 实现 OSS V4 签名。 |
 | [`@veilgate/example-minimal`](examples/minimal) | 仅用于本地体验的密码登录演示，同源 `/_auth`、内存存储。 |
-
-### Netlify 示例组成
-
-[`examples/netlify`](examples/netlify) 的主要文件：
-
-| 文件 | 作用 |
-|---|---|
-| [`netlify.toml`](examples/netlify/netlify.toml) | 构建命令、发布目录、Edge Function 路由。 |
-| [`netlify/edge-functions/gateway.ts`](examples/netlify/netlify/edge-functions/gateway.ts) | Netlify 入口，加载编译后的 gateway；请求和角色判定交给一个 catch-all Edge Function。 |
-| [`src/gateway.ts`](examples/netlify/src/gateway.ts)、[`src/runtime.ts`](examples/netlify/src/runtime.ts) | 按环境变量组装 Veilgate 运行时，并在同一 isolate 内复用。 |
-| [`src/netlify-blobs.ts`](examples/netlify/src/netlify-blobs.ts) | Netlify Blobs 到 Veilgate `ObjectStore` 的适配器。 |
-| [`src/site.ts`](examples/netlify/src/site.ts) | 内置的受保护页面。 |
-| [`scripts/create-demo-credentials.mjs`](examples/netlify/scripts/create-demo-credentials.mjs) | 生成 CA、会话密钥、演示用户证书及 Netlify 环境变量值。 |
-| [`.env.example`](examples/netlify/.env.example) | 环境变量模板。 |
-
-示例中的一次登录过程：
-
-1. 在 `AUTH_HOST/_auth/` 导入用户私钥和证书，浏览器对 `timestamp|AUTH_HOST` 签名后 POST `/_auth/verify`。
-2. 认证运行时校验 CA 签名、证书有效期、吊销列表和持有者签名，返回一次性登录码。
-3. 主站 `PUBLIC_HOST/_auth/complete` 用 `AUTH_BRIDGE_CREDENTIAL` 服务端换取会话，设置 host-only 的 `__Host-` 会话 Cookie。
-4. 浏览器带着 Cookie 访问 `PUBLIC_HOST` 的受保护路径，门禁验证会话后交给 `FlatFilesModule` 返回资源；未登录访问主站受保护路径或 auth 域的其他路径都返回统一 404（auth 域根路径会跳转到面板）。
-
-只想本地快速看一眼效果时，可以运行 [`examples/minimal`](examples/minimal)，详见 [它的 README](examples/minimal/README.md)。
 
 ### 请求生命周期
 
@@ -259,7 +293,7 @@ pnpm clean        # 清理 dist 与增量编译信息
 pnpm example      # 构建并启动本地体验示例 http://127.0.0.1:8787
 ```
 
-测试覆盖路径编码和大小写边界、传输策略、统一 404、会话签名与 Cookie 属性、登录方法语义、一次性登录 code 的重放、面板 CSP、证书登录、存储键空间隔离、零资源读取、缓存与条件请求、R2 适配器、Netlify/Cloudflare 契约，以及两个示例的完整登录流程。
+测试覆盖路径编码和大小写边界、传输策略、统一 404、会话签名与 Cookie 属性、登录方法语义、一次性登录 code 的重放、面板 CSP、证书登录、存储键空间隔离、零资源读取、缓存与条件请求、R2 适配器、Aliyun OSS V4 适配器、Netlify/Cloudflare 契约，以及最小示例的完整登录流程。
 
 目前没有基于真实浏览器的 E2E 测试套件；示例的 HTTP 登录流程由集成测试覆盖。如果你要修改登录面板或运行在非本地环境，建议补充浏览器端验证。
 
@@ -273,7 +307,7 @@ pnpm example      # 构建并启动本地体验示例 http://127.0.0.1:8787
 - **登录 CSRF**：凭证登录不依赖 Cookie，但恶意站点仍可触发浏览器流程。对高价值应用增加 `Origin`/`Sec-Fetch-Site` 或显式 CSRF 策略。
 - **资源内容隔离**：独立 auth origin 保护的是浏览器凭证，不是主域中运行脚本的页面；同一主域的资源之间仍共享会话。
 
-尚未包含：细粒度 ACL、`@veilgate/platform-netlify` 中的生产对象存储适配器（[`examples/netlify`](examples/netlify) 提供了一个基于 Netlify Blobs 的 `ObjectStore` 适配器）、case/版本资源模块，以及完整的浏览器 E2E 测试。
+尚未包含：细粒度 ACL、case/版本资源模块、完整的浏览器 E2E 测试，以及更多对象存储适配器。平台包只负责运行时入口；对象存储请使用 R2、Aliyun OSS 适配器，或自行实现 `ObjectStore`。
 
 ## 许可证
 

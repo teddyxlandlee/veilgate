@@ -1,6 +1,6 @@
 {
   "name": "@veilgate/platform-cloudflare",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "license": "Apache-2.0",
   "type": "module",
   "description": "Thin Cloudflare Pages Functions / Workers adapter for the Veilgate runtime.",

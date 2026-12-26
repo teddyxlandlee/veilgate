@@ -1,6 +1,6 @@
 {
   "name": "@veilgate/auth",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "license": "Apache-2.0",
   "type": "module",
   "description": "Veilgate authentication subsystem: login adapters, session issuance, one-time login codes, the auth panel, and the main-origin session bridge.",

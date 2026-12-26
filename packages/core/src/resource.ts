@@ -2,6 +2,7 @@
 
 import { decodePath } from './classify.js';
 import type { DeploymentConfig } from './config.js';
+import type { ResourceCachePolicy, ResourceEtagMode } from './cache.js';
 import type { SessionClaims } from './session.js';
 import {
   assertResourceKey,
@@ -16,14 +17,20 @@ export type Resolution =
       key: string;
       contentType?: string;
       download?: string;
-      cachePolicy?: 'revalidate' | 'immutable';
+      cachePolicy?: ResourceCachePolicy;
+      /** Default `content`; `stored` opts into the adapter's ETag, `none` disables 304. */
+      etag?: ResourceEtagMode;
+      /** Reserved for a future post-auth object cache; the gate ignores it today. */
       cacheKey?: string;
     }
   | {
       kind: 'synthetic';
       body: Uint8Array | string;
       contentType: string;
-      cachePolicy?: 'revalidate' | 'immutable';
+      cachePolicy?: ResourceCachePolicy;
+      /** Synthetic bodies have no stored ETag; `stored` falls back to content hashing. */
+      etag?: ResourceEtagMode;
+      /** Reserved for a future post-auth object cache; the gate ignores it today. */
       cacheKey?: string;
     };
 

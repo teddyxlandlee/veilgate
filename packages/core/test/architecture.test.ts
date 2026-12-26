@@ -53,6 +53,7 @@ describe('Veilgate architecture boundaries', () => {
       'resources-flat',
       'platform-netlify',
       'platform-cloudflare',
+      'storage-aliyun-oss',
       'login-cert'
     ];
     for (const pkg of packages) {
@@ -106,9 +107,31 @@ describe('Veilgate architecture boundaries', () => {
     }
   });
 
+  it('keeps the Aliyun OSS adapter free of SDKs, Node built-ins, and platform code', () => {
+    const text = allSources('packages/storage-aliyun-oss');
+    const specs = imports(text);
+    const external = specs.filter((spec) => !spec.startsWith('.'));
+    expect(new Set(external)).toEqual(new Set(['@veilgate/core']));
+    expect(text).not.toMatch(/from\s+['"]node:/);
+    expect(text).not.toMatch(/\bali-oss\b|platform-netlify|platform-cloudflare/);
+    expect(text).not.toContain('process.env');
+    expect(text).not.toContain('Deno.env');
+    expect(text).not.toContain('Netlify.env');
+    expect(text).not.toContain('caches.default');
+    expect(text).not.toContain('caches.open');
+  });
+
   it('declares the intended dependency direction in package manifests', () => {
     const manifests = Object.fromEntries(
-      ['core', 'auth', 'resources-flat', 'login-cert', 'platform-netlify', 'platform-cloudflare'].map(
+      [
+        'core',
+        'auth',
+        'resources-flat',
+        'login-cert',
+        'platform-netlify',
+        'platform-cloudflare',
+        'storage-aliyun-oss'
+      ].map(
         (pkg) => [
           pkg,
           JSON.parse(source(resolve(root, `packages/${pkg}/package.json`))) as {
@@ -122,6 +145,9 @@ describe('Veilgate architecture boundaries', () => {
     expect(manifests['resources-flat'].dependencies).toEqual({ '@veilgate/core': 'workspace:*' });
     expect(manifests['platform-netlify'].dependencies).toEqual({ '@veilgate/core': 'workspace:*' });
     expect(manifests['platform-cloudflare'].dependencies).toEqual({ '@veilgate/core': 'workspace:*' });
+    expect(manifests['storage-aliyun-oss'].dependencies).toEqual({
+      '@veilgate/core': 'workspace:*'
+    });
     expect(manifests['login-cert'].dependencies).toEqual({
       '@veilgate/auth': 'workspace:*',
       '@veilgate/core': 'workspace:*'

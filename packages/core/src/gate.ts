@@ -15,7 +15,10 @@ import {
 import {
   ifNoneMatchMatches,
   cacheControlForPolicy,
-  type CacheLike
+  etagModeForResolution,
+  normalizeStoredEtag,
+  type CacheLike,
+  type ResourceCachePolicy
 } from './cache.js';
 import { classifyPath } from './classify.js';
 import { unifiedNotFound } from './notfound.js';
@@ -37,6 +40,7 @@ import {
   assertResourceKey,
   makeResourceReader,
   sha256Hex,
+  type ObjectHead,
   type ObjectReader
 } from './storage.js';
 import { checkTransport, roleOfHost } from './topology.js';
@@ -141,6 +145,11 @@ async function executeResolution(
       return unifiedNotFound(ctx.config);
     }
 
+    const etagMode = etagModeForResolution(resolution.etag);
+    if (etagMode === 'stored') {
+      return await storedObjectRepresentation(request, ctx, reader, key, resolution);
+    }
+
     let stored;
     try {
       stored = await reader.get(key);
@@ -160,7 +169,8 @@ async function executeResolution(
       bytes,
       contentType,
       resolution.cachePolicy,
-      resolution.download
+      resolution.download,
+      etagMode
     );
   }
 
@@ -175,12 +185,15 @@ async function executeResolution(
       return unifiedNotFound(ctx.config);
     }
     const contentType = validateContentType(resolution.contentType, 'application/octet-stream');
+    const etagMode = etagModeForResolution(resolution.etag);
     return await representationResponse(
       request,
       ctx,
       bytes,
       contentType,
-      resolution.cachePolicy
+      resolution.cachePolicy,
+      undefined,
+      etagMode
     );
   }
 
@@ -188,25 +201,41 @@ async function executeResolution(
   return unifiedNotFound(ctx.config);
 }
 
+function representationHeaders(
+  ctx: RuntimeContext,
+  contentType: string,
+  cachePolicy: ResourceCachePolicy | undefined,
+  etag: string | null,
+  download?: string
+): Headers {
+  const headers = baseHeaders(ctx.config, contentType);
+  headers.set('cache-control', cacheControlForPolicy(cachePolicy));
+  if (etag !== null) headers.set('etag', etag);
+  if (download !== undefined) {
+    const disposition = buildContentDisposition(download);
+    if (disposition) headers.set('content-disposition', disposition);
+  }
+  return headers;
+}
+
+async function contentEtag(bytes: Uint8Array): Promise<string> {
+  const digest = await sha256Hex(bytes);
+  return `"vg-${digest.slice(0, 32)}"`;
+}
+
 async function representationResponse(
   request: Request,
   ctx: RuntimeContext,
   bytes: Uint8Array,
   contentType: string,
-  cachePolicy: 'revalidate' | 'immutable' | undefined,
-  download?: string
+  cachePolicy: ResourceCachePolicy | undefined,
+  download: string | undefined,
+  etagMode: 'content' | 'stored' | 'none'
 ): Promise<Response> {
-  const headers = baseHeaders(ctx.config, contentType);
-  headers.set('cache-control', cacheControlForPolicy(cachePolicy));
-  const digest = await sha256Hex(bytes);
-  const etag = `"vg-${digest.slice(0, 32)}"`;
-  headers.set('etag', etag);
-  if (download !== undefined) {
-    const disposition = buildContentDisposition(download);
-    if (disposition) headers.set('content-disposition', disposition);
-  }
+  const etag = etagMode === 'none' ? null : await contentEtag(bytes);
+  const headers = representationHeaders(ctx, contentType, cachePolicy, etag, download);
 
-  if (ifNoneMatchMatches(request.headers.get('if-none-match'), etag)) {
+  if (etag !== null && ifNoneMatchMatches(request.headers.get('if-none-match'), etag)) {
     // Reuse the same cache headers (Cache-Control, Vary, ETag, CSP, nosniff).
     return new Response(null, { status: 304, headers });
   }
@@ -217,6 +246,85 @@ async function representationResponse(
   }
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
+  return new Response(copy, { status: 200, headers });
+}
+
+/**
+ * `etag: 'stored'` is an explicit opt-in for adapters whose ETag is a reliable
+ * validator. A conditional GET or a HEAD can then answer without reading the
+ * object body. If the adapter does not supply a usable ETag, the gate falls
+ * back to hashing the bytes it actually serves, so a missing or malformed
+ * upstream ETag can never turn into a false 304.
+ */
+async function storedObjectRepresentation(
+  request: Request,
+  ctx: RuntimeContext,
+  reader: ObjectReader,
+  key: string,
+  resolution: Extract<Resolution, { kind: 'object' }>
+): Promise<Response> {
+  const conditional = request.headers.get('if-none-match');
+  const method = request.method.toUpperCase();
+  let head: ObjectHead | undefined;
+
+  if (method === 'HEAD' || conditional !== null) {
+    head = await reader.head(key);
+    const headEtag = normalizeStoredEtag(head.etag);
+    const headContentType = validateContentType(
+      resolution.contentType ?? head.contentType,
+      'application/octet-stream'
+    );
+    if (
+      headEtag !== null &&
+      conditional !== null &&
+      ifNoneMatchMatches(conditional, headEtag)
+    ) {
+      const headers = representationHeaders(
+        ctx,
+        headContentType,
+        resolution.cachePolicy,
+        headEtag,
+        resolution.download
+      );
+      return new Response(null, { status: 304, headers });
+    }
+    if (method === 'HEAD' && headEtag !== null) {
+      const headers = representationHeaders(
+        ctx,
+        headContentType,
+        resolution.cachePolicy,
+        headEtag,
+        resolution.download
+      );
+      headers.set('content-length', String(head.size));
+      return new Response(null, { status: 200, headers });
+    }
+  }
+
+  const stored = await reader.get(key);
+  const contentType = validateContentType(
+    resolution.contentType ?? stored.contentType,
+    'application/octet-stream'
+  );
+  const etag = normalizeStoredEtag(stored.etag) ?? (await contentEtag(stored.body));
+  const headers = representationHeaders(
+    ctx,
+    contentType,
+    resolution.cachePolicy,
+    etag,
+    resolution.download
+  );
+
+  if (ifNoneMatchMatches(request.headers.get('if-none-match'), etag)) {
+    return new Response(null, { status: 304, headers });
+  }
+
+  headers.set('content-length', String(stored.body.byteLength));
+  if (method === 'HEAD') {
+    return new Response(null, { status: 200, headers });
+  }
+  const copy = new Uint8Array(stored.body.byteLength);
+  copy.set(stored.body);
   return new Response(copy, { status: 200, headers });
 }
 

@@ -130,6 +130,43 @@ describe('FlatFilesModule', () => {
     expect(await response.text()).toBe('root');
   });
 
+  it('applies configured cache policies and ETag modes to its resolutions', async () => {
+    const store = new MemoryObjectStore({
+      initial: {
+        'files/a.txt': {
+          body: 'hello',
+          contentType: 'text/plain',
+          etag: 'stored-tag'
+        }
+      }
+    });
+    const module = new FlatFilesModule({
+      mount: '/files',
+      keyPrefix: 'files/',
+      cachePolicy: { maxAgeSeconds: 300 },
+      etag: 'stored'
+    });
+    const config = makeConfig();
+    const keys = await makeKeys();
+    const ctx = makeContext({
+      config,
+      store,
+      verifyKeys: [keys.publicSpki],
+      modules: [module]
+    });
+    const cookie = await makeCookie(keys, config);
+    const response = await handle(request('/files/a.txt', cookie), ctx);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('private, max-age=300');
+    expect(response.headers.get('etag')).toBe('"stored-tag"');
+    expect(response.headers.get('vary')).toContain('Cookie');
+  });
+
+  it('validates cache/ETag options at construction', () => {
+    expect(() => new FlatFilesModule({ cachePolicy: { maxAgeSeconds: 0 } })).toThrow();
+    expect(() => new FlatFilesModule({ etag: 'public' as never })).toThrow();
+  });
+
   it('serves a configured index file for directory requests', async () => {
     const store = new MemoryObjectStore({
       initial: {

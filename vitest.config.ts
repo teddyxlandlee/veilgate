@@ -19,6 +19,10 @@ export default defineConfig({
       {
         find: /^@veilgate\/platform-cloudflare$/,
         replacement: fromRoot('./packages/platform-cloudflare/src/index.ts')
+      },
+      {
+        find: /^@veilgate\/storage-aliyun-oss$/,
+        replacement: fromRoot('./packages/storage-aliyun-oss/src/index.ts')
       }
     ]
   },

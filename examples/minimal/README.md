@@ -61,7 +61,7 @@ pnpm --filter @veilgate/example-minimal start
 
 > `@veilgate/auth` 内置的默认面板是给 `@veilgate/login-cert` 的证书登录用的，所以换成其他 `LoginMethod` 时需要提供自己的面板。完整的接线代码见 [`src/app.ts`](src/app.ts)，可以直接复制修改。
 
-想看更接近生产环境的例子（独立 auth 域名、Ed25519 证书登录、Netlify 部署），见 [Netlify 示例](../netlify/README.md)。
+想看生产环境需要自己组装的部分（独立 auth 域名、证书登录、平台入口与对象存储），见仓库根目录 [README](../../README.md) 的“接入自己的项目”和“推荐拓扑”。
 
 ## 文件一览
 

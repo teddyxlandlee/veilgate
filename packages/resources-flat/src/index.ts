@@ -5,8 +5,12 @@
 
 import {
   assertResourceKey,
+  cacheControlForPolicy,
   decodePath,
+  etagModeForResolution,
+  type ResourceCachePolicy,
   type ResourceContext,
+  type ResourceEtagMode,
   type ResourceModule,
   type Resolution
 } from '@veilgate/core';
@@ -51,6 +55,10 @@ export interface FlatFilesModuleOptions {
    */
   indexFile?: string;
   contentTypes?: Readonly<Record<string, string>>;
+  /** Per-resolution cache policy; defaults to the gate's private revalidate policy. */
+  cachePolicy?: ResourceCachePolicy;
+  /** Per-resolution validator source; defaults to `content`. */
+  etag?: ResourceEtagMode;
 }
 
 function normaliseKeyPrefix(prefix: string): string {
@@ -86,6 +94,8 @@ export class FlatFilesModule implements ResourceModule {
   private readonly keyPrefix: string;
   private readonly indexFile: string | undefined;
   private readonly contentTypes: Readonly<Record<string, string>>;
+  private readonly cachePolicy: ResourceCachePolicy | undefined;
+  private readonly etag: ResourceEtagMode | undefined;
 
   constructor(options: FlatFilesModuleOptions = {}) {
     this.name = options.name ?? 'flat-files';
@@ -102,6 +112,10 @@ export class FlatFilesModule implements ResourceModule {
     this.indexFile = normaliseIndexFile(options.indexFile);
     assertResourceKey(`${this.keyPrefix}probe`);
     this.contentTypes = { ...DEFAULT_CONTENT_TYPES, ...(options.contentTypes ?? {}) };
+    this.cachePolicy = options.cachePolicy;
+    if (this.cachePolicy !== undefined) cacheControlForPolicy(this.cachePolicy);
+    this.etag = options.etag;
+    etagModeForResolution(this.etag);
   }
 
   async resolve(ctx: ResourceContext): Promise<Resolution> {
@@ -138,7 +152,9 @@ export class FlatFilesModule implements ResourceModule {
     return {
       kind: 'object',
       key,
-      ...(contentType !== undefined ? { contentType } : {})
+      ...(contentType !== undefined ? { contentType } : {}),
+      ...(this.cachePolicy !== undefined ? { cachePolicy: this.cachePolicy } : {}),
+      ...(this.etag !== undefined ? { etag: this.etag } : {})
     };
   }
 }
