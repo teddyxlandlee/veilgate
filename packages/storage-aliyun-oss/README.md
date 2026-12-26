@@ -80,6 +80,21 @@ returns a sorted `ObjectListItem[]`. `404` and `NoSuchKey` become
 error code, or an error name — never credentials, signatures, or response
 bodies.
 
+## ETag and the `stored` mode
+
+`head()`, `get()` and `list()` pass through the ETag returned by OSS. The gate's
+`etag: 'stored'` mode trusts that value (after normalization) to answer `304`
+or `HEAD` without reading the object body; see
+[缓存、ETag 与条件请求](../../README.md#缓存etag-与条件请求) for the exact
+request paths and fallback rules.
+
+OSS ETag is an opaque validator: for an object uploaded with a single
+`PutObject` it is typically the MD5 of the object, but for multipart uploads
+(and some server-side encryption or copy scenarios) it is not a hash of the
+full object. This adapter does not recompute or rewrite ETags, so only enable
+`etag: 'stored'` when the bucket's write path guarantees that its ETag
+identifies the exact bytes served; otherwise keep the default `etag: 'content'`.
+
 ## References
 
 - [Include a V4 signature in the Authorization header](https://help.aliyun.com/en/oss/developer-reference/recommend-to-use-signature-version-4)

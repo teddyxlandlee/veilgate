@@ -57,7 +57,12 @@ export interface FlatFilesModuleOptions {
   contentTypes?: Readonly<Record<string, string>>;
   /** Per-resolution cache policy; defaults to the gate's private revalidate policy. */
   cachePolicy?: ResourceCachePolicy;
-  /** Per-resolution validator source; defaults to `content`. */
+  /**
+   * Per-resolution validator source: `'content'` (default, hash of the served
+   * bytes), `'stored'` (trust the ObjectStore ETag after core normalization),
+   * or `'none'` (no ETag, no 304). See "缓存、ETag 与条件请求" in the root
+   * README for short-circuit conditions and fallback rules.
+   */
   etag?: ResourceEtagMode;
 }
 

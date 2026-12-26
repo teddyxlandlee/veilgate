@@ -128,9 +128,14 @@ new FlatFilesModule({
 
 `etag` 的取值：
 
-- `'content'`（默认）：对实际要发送的字节计算 `"vg-<sha256[:32]>"`；可靠，但 304 仍需读取对象。
-- `'stored'`：显式信任 `ObjectStore` 返回的 ETag。条件 GET/HEAD 可以在 `head()` 命中时直接返回 304，不读对象正文；ETag 缺失或格式不安全时自动回退到内容哈希。只有确认适配器的 ETag 能代表当前表示时才使用。
-- `'none'`：不发送 ETag，`If-None-Match` 不会产生 304。
+- `'content'`（默认）：对实际要发送的字节计算 `"vg-<sha256[:32]>"`；可靠，与存储适配器无关，但即使命中 `If-None-Match` 返回 304，也必须先读取对象正文。
+- `'stored'`：显式信任 `ObjectStore` 返回的 ETag，具体请求路径：
+  - `HEAD`，或带 `If-None-Match` 的 GET：先 `head()`。若提供方 ETag 可用，条件匹配时直接返回 304；`HEAD` 且条件不匹配时直接返回带 `Content-Length` 的 200。两种情况都不读对象正文，否则继续读正文。
+  - 不带 `If-None-Match` 的普通 GET：仍会 `get()` 读取对象正文，但直接使用 `get()` 返回的 ETag，只省去内容哈希计算，不省对象读取。
+  - `head()` 或 `get()` 缺失 ETag、或值不安全时，自动回退到内容哈希。
+  - 核心采用前会用 `normalizeStoredEtag()` 检查：长度不超过 256，去掉首尾引号，允许 `W/` 弱标签并统一加引号，拒绝含引号、逗号或控制字符的值（逗号会破坏 `If-None-Match` 列表解析）。
+  - 只有确认适配器的 ETag 能代表当前字节表示时才启用；例如 Aliyun OSS 分片上传对象的 ETag 不是全文哈希，此类场景应使用 `'content'`（详见 [`packages/storage-aliyun-oss/README.md`](packages/storage-aliyun-oss/README.md#etag-and-the-stored-mode)）。
+- `'none'`：不发送 ETag，也不处理 `If-None-Match`，不会产生 304。
 
 `Resolution.cacheKey` 与 `RuntimeContext.cache` 目前仍保留为未启用的设计缝：gate 不读取它们。若要让鉴权后的对象缓存真正跳过对象存储，需要单独设计缓存键、失效以及按会话/租户隔离的规则；本轮不把缓存正文引入门禁路径。
 
