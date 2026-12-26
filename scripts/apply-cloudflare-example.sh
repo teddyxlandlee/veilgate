@@ -11,7 +11,7 @@
 set -euo pipefail
 
 VEILGATE_REPO_URL="https://github.com/teddyxlandlee/veilgate.git"
-VEILGATE_REF="v0.1.5"
+VEILGATE_REF="v0.1.6"
 SUBMODULE_PATH="vendor/veilgate"
 APP_DIR="veilgate-pages"
 RUN_INSTALL=1
@@ -26,7 +26,7 @@ an existing Git + pnpm project. Run from the consumer project root.
 
 Options:
   --repo <url>       Veilgate Git repository (default: GitHub)
-  --ref <ref>        Tag, branch, or commit to check out (default: v0.1.5);
+  --ref <ref>        Tag, branch, or commit to check out (default: v0.1.6);
                      pin to a specific tag or commit for production
   --path <dir>       Submodule path (default: vendor/veilgate)
   --app-dir <dir>    Directory for the Pages glue app (default: veilgate-pages)
