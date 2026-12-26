@@ -1,0 +1,27 @@
+{
+  "name": "@veilgate/example-runtime",
+  "version": "0.1.7",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "description": "Shared env-driven runtime assembly for the Veilgate production examples (OSS, certificate login, flat files).",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@veilgate/auth": "workspace:*",
+    "@veilgate/core": "workspace:*",
+    "@veilgate/login-cert": "workspace:*",
+    "@veilgate/resources-flat": "workspace:*",
+    "@veilgate/storage-aliyun-oss": "workspace:*"
+  }
+}

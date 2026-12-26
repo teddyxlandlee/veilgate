@@ -1,6 +1,6 @@
 {
   "name": "@veilgate/ops-cli",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "license": "Apache-2.0",
   "type": "module",
   "description": "Operator CLI for Veilgate: CA/certificate lifecycle, revocation, deployment env export, and Aliyun OSS upload.",

@@ -11,7 +11,7 @@
 set -euo pipefail
 
 VEILGATE_REPO_URL="https://github.com/teddyxlandlee/veilgate.git"
-VEILGATE_REF="v0.1.6"
+VEILGATE_REF="v0.1.7"
 SUBMODULE_PATH="vendor/veilgate"
 APP_DIR="veilgate-pages"
 RUN_INSTALL=1
@@ -26,7 +26,7 @@ an existing Git + pnpm project. Run from the consumer project root.
 
 Options:
   --repo <url>       Veilgate Git repository (default: GitHub)
-  --ref <ref>        Tag, branch, or commit to check out (default: v0.1.6);
+  --ref <ref>        Tag, branch, or commit to check out (default: v0.1.7);
                      pin to a specific tag or commit for production
   --path <dir>       Submodule path (default: vendor/veilgate)
   --app-dir <dir>    Directory for the Pages glue app (default: veilgate-pages)
@@ -182,10 +182,16 @@ const slug = name.replace(/^@/, "").replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^
 console.log((slug || "veilgate-site") + "-pages");
 ')"
 
+HAS_EXAMPLE_RUNTIME="no"
+if [ -f "$SUBMODULE_PATH/packages/example-runtime/package.json" ]; then
+  HAS_EXAMPLE_RUNTIME="yes"
+fi
+
 if [ ! -e "$APP_DIR/package.json" ]; then
   node -e '
 const fs = require("node:fs");
 const appName = process.argv[1];
+const hasExampleRuntime = process.argv[4] === "yes";
 const pkg = {
   name: appName,
   version: "0.1.0",
@@ -198,6 +204,7 @@ const pkg = {
   dependencies: {
     "@veilgate/auth": "workspace:*",
     "@veilgate/core": "workspace:*",
+    ...(hasExampleRuntime ? { "@veilgate/example-runtime": "workspace:*" } : {}),
     "@veilgate/login-cert": "workspace:*",
     "@veilgate/ops-cli": "workspace:*",
     "@veilgate/platform-cloudflare": "workspace:*",
@@ -206,7 +213,7 @@ const pkg = {
   }
 };
 fs.writeFileSync(process.argv[2], JSON.stringify(pkg, null, 2) + "\n");
-' "$APP_NAME" "$APP_DIR/package.json" "$BASE_REL"
+' "$APP_NAME" "$APP_DIR/package.json" "$BASE_REL" "$HAS_EXAMPLE_RUNTIME"
   echo "    created: $APP_DIR/package.json"
 else
   echo "    skip (exists): $APP_DIR/package.json"

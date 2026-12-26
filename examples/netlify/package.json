@@ -1,0 +1,22 @@
+{
+  "name": "@veilgate/example-netlify",
+  "version": "0.1.7",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "description": "Out-of-the-box Netlify Edge Functions example: Aliyun OSS storage, Ed25519 certificate login, config-only.",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "ops": "node ../../packages/ops-cli/dist/cli.js"
+  },
+  "dependencies": {
+    "@veilgate/auth": "workspace:*",
+    "@veilgate/core": "workspace:*",
+    "@veilgate/example-runtime": "workspace:*",
+    "@veilgate/login-cert": "workspace:*",
+    "@veilgate/ops-cli": "workspace:*",
+    "@veilgate/platform-netlify": "workspace:*",
+    "@veilgate/resources-flat": "workspace:*",
+    "@veilgate/storage-aliyun-oss": "workspace:*"
+  }
+}

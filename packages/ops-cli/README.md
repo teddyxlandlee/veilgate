@@ -1,6 +1,6 @@
 # @veilgate/ops-cli
 
-Veilgate 的运维命令行工具，提供证书管理、部署配置生成与 Aliyun OSS 数据上传。它是 Node-only 的独立工具包，**不被任何运行时包或 Cloudflare Pages Functions 依赖**；CA 私钥与会话签名私钥不会进入部署产物。
+Veilgate 的运维命令行工具，提供证书管理、部署配置生成与 Aliyun OSS 数据上传。它是 Node-only 的独立工具包，**不被任何运行时包或平台入口依赖**；CA 私钥与会话签名私钥不会进入部署产物。生成的环境变量文件适用于所有平台示例（Cloudflare Pages、Netlify Edge Functions 等）。
 
 ## 安装与运行
 

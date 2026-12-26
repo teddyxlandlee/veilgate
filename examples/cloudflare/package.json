@@ -1,6 +1,6 @@
 {
   "name": "@veilgate/example-cloudflare",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "license": "Apache-2.0",
   "private": true,
   "type": "module",
@@ -12,6 +12,7 @@
   "dependencies": {
     "@veilgate/auth": "workspace:*",
     "@veilgate/core": "workspace:*",
+    "@veilgate/example-runtime": "workspace:*",
     "@veilgate/login-cert": "workspace:*",
     "@veilgate/ops-cli": "workspace:*",
     "@veilgate/platform-cloudflare": "workspace:*",

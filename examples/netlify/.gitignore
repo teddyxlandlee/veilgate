@@ -1,0 +1,6 @@
+.veilgate-state/
+.env
+.env.*
+!.env.example
+oss.env
+.netlify/

@@ -1,6 +1,6 @@
 /**
- * Generate config-only deployment env files for the two Cloudflare Pages
- * projects (auth origin and main origin).
+ * Generate config-only deployment env files for the two origins
+ * (auth origin and main origin).
  *
  * The auth file is the only one containing SESSION_SIGNING_KEY and the CA
  * public key; the main file is the only one containing SESSION_VERIFY_KEYS.
@@ -90,7 +90,7 @@ export async function exportDeploymentEnv(
   ];
 
   const authEnv = [
-    '# Cloudflare Pages project for the AUTH_HOST origin (/_auth/ panel + cert verify).',
+    '# Deployment env for the AUTH_HOST origin (/_auth/ panel + cert verify).',
     ...common,
     `SESSION_SIGNING_KEY=${toEnvKeyMaterial(sessionPrivate)}`,
     `VEILGATE_CA_PUBLIC_KEY=${toEnvKeyMaterial(caPublic)}`,
@@ -99,7 +99,7 @@ export async function exportDeploymentEnv(
   ].join('\n');
 
   const mainEnv = [
-    '# Cloudflare Pages project for the PUBLIC_HOST origin (gate + protected OSS resources).',
+    '# Deployment env for the PUBLIC_HOST origin (gate + protected OSS resources).',
     ...common,
     `SESSION_VERIFY_KEYS=${toEnvKeyMaterial(sessionPublic)}`,
     `SITE_KEY_PREFIX=${options.siteKeyPrefix ?? DEFAULT_SITE_KEY_PREFIX}`,

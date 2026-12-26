@@ -33,10 +33,10 @@ pnpm build
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/teddyxlandlee/veilgate/main/scripts/apply-cloudflare-example.sh -o /tmp/apply-veilgate.sh
-bash /tmp/apply-veilgate.sh --ref v0.1.6
+bash /tmp/apply-veilgate.sh --ref v0.1.7
 
 # 或直接通过管道执行（无需保存脚本文件）：
-curl -fsSL https://raw.githubusercontent.com/teddyxlandlee/veilgate/v0.1.6/scripts/apply-cloudflare-example.sh | bash -s -- --ref v0.1.6
+curl -fsSL https://raw.githubusercontent.com/teddyxlandlee/veilgate/v0.1.7/scripts/apply-cloudflare-example.sh | bash -s -- --ref v0.1.7
 ```
 
 它会添加 Veilgate submodule、注册 pnpm workspace、生成 `functions/[[path]].ts` 与 `veilgate-pages/` 薄接线、追加 `.gitignore`，并可选在本地初始化 CA/会话密钥（默认 `<app-dir>/.veilgate-state/`）。之后从本文第 2 步继续，只需改配置。生产环境请将 `--ref` 固定到具体 tag 或 commit。
@@ -155,7 +155,7 @@ pnpm --filter @veilgate/example-cloudflare ops -- cert publish-revoked --oss-env
 | --- | --- |
 | [`functions/[[path]].ts`](functions/[[path]].ts) | Cloudflare Pages Functions catch-all，导出 `onRequest` |
 | [`src/gateway.ts`](src/gateway.ts) | Pages 入口、auth 域根路径 302、isolate 内栈复用 |
-| [`src/runtime.ts`](src/runtime.ts) | 完全由环境变量组装认证、会话桥、OSS 与资源模块 |
+| [`src/runtime.ts`](src/runtime.ts) | 重导出 [`@veilgate/example-runtime`](../../packages/example-runtime) 的共享运行时组装（认证、会话桥、OSS 与资源模块） |
 | [`public/index.html`](public/index.html) | Pages 发布目录占位文件（请求由 Functions 捕获） |
 | [`site/`](site) | 可上传的受保护站点模板 |
 | [`.env.example`](.env.example) | 配置变量模板 |

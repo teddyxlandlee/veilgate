@@ -11,6 +11,10 @@ export default defineConfig({
       { find: /^@veilgate\/core$/, replacement: fromRoot('./packages/core/src/index.ts') },
       { find: /^@veilgate\/auth$/, replacement: fromRoot('./packages/auth/src/index.ts') },
       { find: /^@veilgate\/login-cert$/, replacement: fromRoot('./packages/login-cert/src/index.ts') },
+      {
+        find: /^@veilgate\/example-runtime$/,
+        replacement: fromRoot('./packages/example-runtime/src/index.ts')
+      },
       { find: /^@veilgate\/resources-flat$/, replacement: fromRoot('./packages/resources-flat/src/index.ts') },
       {
         find: /^@veilgate\/platform-netlify$/,

@@ -130,7 +130,8 @@ describe('Veilgate architecture boundaries', () => {
         'login-cert',
         'platform-netlify',
         'platform-cloudflare',
-        'storage-aliyun-oss'
+        'storage-aliyun-oss',
+        'example-runtime'
       ].map(
         (pkg) => [
           pkg,
@@ -152,6 +153,20 @@ describe('Veilgate architecture boundaries', () => {
       '@veilgate/auth': 'workspace:*',
       '@veilgate/core': 'workspace:*'
     });
+    expect(manifests['example-runtime'].dependencies).toEqual({
+      '@veilgate/auth': 'workspace:*',
+      '@veilgate/core': 'workspace:*',
+      '@veilgate/login-cert': 'workspace:*',
+      '@veilgate/resources-flat': 'workspace:*',
+      '@veilgate/storage-aliyun-oss': 'workspace:*'
+    });
+  });
+
+  it('keeps the shared example runtime independent of platform adapters', () => {
+    const text = allSources('packages/example-runtime');
+    const specs = imports(text);
+    expect(specs.every((spec) => spec.startsWith('.') || spec.startsWith('@veilgate/'))).toBe(true);
+    expect(text).not.toMatch(/@veilgate\/platform-/);
   });
 
   it('serves panel assets from the auth module and does not rely on platform publish', () => {

@@ -8,7 +8,7 @@
 set -euo pipefail
 
 VEILGATE_REPO_URL="https://github.com/teddyxlandlee/veilgate.git"
-VEILGATE_REF="v0.1.6"
+VEILGATE_REF="v0.1.7"
 SUBMODULE_PATH="vendor/veilgate"
 RUN_INSTALL=1
 
@@ -18,7 +18,7 @@ Usage: setup-git-submodule.sh [options]
 
 Options:
   --repo <url>       Veilgate Git repository (default: GitHub)
-  --ref <ref>        Tag, branch, or commit to check out (default: v0.1.6)
+  --ref <ref>        Tag, branch, or commit to check out (default: v0.1.7)
   --path <dir>       Submodule path, relative to the consumer project
                      (default: vendor/veilgate)
   --no-install       Do not run `pnpm install`

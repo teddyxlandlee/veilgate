@@ -1,0 +1,30 @@
+# Netlify configuration for the Veilgate Netlify example.
+#
+# Create one Netlify site per origin (for example `veilgate-auth` and
+# `veilgate-main`), both importing this repository with:
+#
+#   Base directory    : empty (repository root)
+#   Package directory : examples/netlify
+#
+# netlify.toml is found through the package directory, while every path below
+# is resolved against the base directory (the repository root).
+#
+# One catch-all Edge Function serves the single origin configured in that
+# site's environment variables. Both sites deploy the same code with different
+# env files (auth.env / main.env), keeping SESSION_SIGNING_KEY off the public
+# origin.
+#
+# Dependency installation must happen at the repository root so pnpm can see
+# the workspace lockfile and the `workspace:*` dependencies.
+
+[build]
+  command = "pnpm --filter @veilgate/example-netlify... build"
+  publish = "examples/netlify/public"
+  edge_functions = "examples/netlify/netlify/edge-functions"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[[edge_functions]]
+  function = "gateway"
+  path = "/*"
