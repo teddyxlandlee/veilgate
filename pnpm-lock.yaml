@@ -195,6 +195,30 @@ importers:
         specifier: ^3.2.4
         version: 3.2.7(@types/node@24.19.5)
 
+  examples/cloudflare:
+    dependencies:
+      '@veilgate/auth':
+        specifier: workspace:*
+        version: link:../../packages/auth
+      '@veilgate/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@veilgate/login-cert':
+        specifier: workspace:*
+        version: link:../../packages/login-cert
+      '@veilgate/ops-cli':
+        specifier: workspace:*
+        version: link:../../packages/ops-cli
+      '@veilgate/platform-cloudflare':
+        specifier: workspace:*
+        version: link:../../packages/platform-cloudflare
+      '@veilgate/resources-flat':
+        specifier: workspace:*
+        version: link:../../packages/resources-flat
+      '@veilgate/storage-aliyun-oss':
+        specifier: workspace:*
+        version: link:../../packages/storage-aliyun-oss
+
   examples/minimal:
     dependencies:
       '@veilgate/auth':
@@ -223,6 +247,18 @@ importers:
       '@veilgate/core':
         specifier: workspace:*
         version: link:../core
+
+  packages/ops-cli:
+    dependencies:
+      '@veilgate/core':
+        specifier: workspace:*
+        version: link:../core
+      '@veilgate/login-cert':
+        specifier: workspace:*
+        version: link:../login-cert
+      '@veilgate/storage-aliyun-oss':
+        specifier: workspace:*
+        version: link:../storage-aliyun-oss
 
   packages/platform-cloudflare:
     dependencies:

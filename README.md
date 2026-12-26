@@ -4,7 +4,7 @@ Veilgate 是一组平台无关的 TypeScript 包，用来给网站或文件加�
 
 登录方式可替换：核心只认部署自己签发的会话，用户名密码、OIDC、WebAuthn 或证书登录都可以作为 `LoginMethod` 接入。
 
-> **范围说明**：Veilgate 只回答“是否登录”，不提供“哪个用户能访问哪个资源”的授权（ACL）。本仓库包含可复用库、测试套件，以及仅供本地体验的 [最小示例](examples/minimal)。
+> **范围说明**：Veilgate 只回答“是否登录”，不提供“哪个用户能访问哪个资源”的授权（ACL）。本仓库包含可复用库、测试套件、[运维 CLI](packages/ops-cli)，以及 [Cloudflare Pages 生产示例](examples/cloudflare) 和仅供本地体验的 [最小示例](examples/minimal)。
 
 ## 目录
 
@@ -204,7 +204,8 @@ const response = await handle(request, ctx);
 并把 `packages/*` 纳入消费项目的 pnpm workspace。完整步骤、构建与升级方式见
 [`docs/git-submodule.md`](docs/git-submodule.md)。也可以用
 [`scripts/setup-git-submodule.sh`](scripts/setup-git-submodule.sh) 自动完成 submodule 和
-workspace 配置。
+workspace 配置；想把已有工作区一键套用成 Cloudflare Pages + Aliyun OSS + 证书登录方案，
+可用 [`scripts/apply-cloudflare-example.sh`](scripts/apply-cloudflare-example.sh)。
 
 ### 登录方法与登录面板
 
@@ -271,6 +272,8 @@ Aliyun OSS 适配器的 `region`、`bucket`、`credentials` 与可选 `endpoint`
 | [`@veilgate/platform-netlify`](packages/platform-netlify) | Netlify Edge Function 薄适配器。 |
 | [`@veilgate/platform-cloudflare`](packages/platform-cloudflare) | Cloudflare Pages/Worker 薄适配器及 R2 对象存储适配器。 |
 | [`@veilgate/storage-aliyun-oss`](packages/storage-aliyun-oss) | 无 SDK 依赖的 Aliyun OSS 对象存储适配器，使用 WebCrypto 实现 OSS V4 签名。 |
+| [`@veilgate/ops-cli`](packages/ops-cli) | Node-only 运维工具：CA/证书签发与吊销、部署 env 导出、Aliyun OSS 数据上传；默认状态留在工作区内。 |
+| [`@veilgate/example-cloudflare`](examples/cloudflare) | 开箱即用的 Cloudflare Pages Functions + Aliyun OSS + 证书登录示例，仅改配置、不改代码。 |
 | [`@veilgate/example-minimal`](examples/minimal) | 仅用于本地体验的密码登录演示，同源 `/_auth`、内存存储。 |
 
 ### 请求生命周期
@@ -291,9 +294,10 @@ pnpm build        # 只构建
 pnpm test:unit    # 不重新构建，直接运行 vitest
 pnpm clean        # 清理 dist 与增量编译信息
 pnpm example      # 构建并启动本地体验示例 http://127.0.0.1:8787
+pnpm ops -- help  # 查看证书管理、env 导出、OSS 上传工具
 ```
 
-测试覆盖路径编码和大小写边界、传输策略、统一 404、会话签名与 Cookie 属性、登录方法语义、一次性登录 code 的重放、面板 CSP、证书登录、存储键空间隔离、零资源读取、缓存与条件请求、R2 适配器、Aliyun OSS V4 适配器、Netlify/Cloudflare 契约，以及最小示例的完整登录流程。
+测试覆盖路径编码和大小写边界、传输策略、统一 404、会话签名与 Cookie 属性、登录方法语义、一次性登录 code 的重放、面板 CSP、证书登录、存储键空间隔离、零资源读取、缓存与条件请求、R2 适配器、Aliyun OSS V4 适配器、Netlify/Cloudflare 契约、运维 CLI 状态/密钥边界，以及最小示例与 Cloudflare Pages 示例的完整登录流程。
 
 目前没有基于真实浏览器的 E2E 测试套件；示例的 HTTP 登录流程由集成测试覆盖。如果你要修改登录面板或运行在非本地环境，建议补充浏览器端验证。
 

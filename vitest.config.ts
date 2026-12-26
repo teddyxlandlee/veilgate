@@ -23,6 +23,10 @@ export default defineConfig({
       {
         find: /^@veilgate\/storage-aliyun-oss$/,
         replacement: fromRoot('./packages/storage-aliyun-oss/src/index.ts')
+      },
+      {
+        find: /^@veilgate\/ops-cli$/,
+        replacement: fromRoot('./packages/ops-cli/src/index.ts')
       }
     ]
   },

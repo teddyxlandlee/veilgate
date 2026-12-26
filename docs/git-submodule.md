@@ -18,7 +18,7 @@ pnpm workspace 中直接使用 `@veilgate/*` 子包。这个方式不需要把�
 在已经初始化的消费项目根目录执行：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/teddyxlandlee/veilgate/v0.1.2/scripts/setup-git-submodule.sh -o /tmp/setup-veilgate.sh
+curl -fsSL https://raw.githubusercontent.com/teddyxlandlee/veilgate/v0.1.3/scripts/setup-git-submodule.sh -o /tmp/setup-veilgate.sh
 bash /tmp/setup-veilgate.sh
 ```
 
@@ -28,14 +28,14 @@ bash /tmp/setup-veilgate.sh
 也可以直接运行仓库里的脚本：
 
 ```bash
-bash /path/to/veilgate/scripts/setup-git-submodule.sh --ref v0.1.2
+bash /path/to/veilgate/scripts/setup-git-submodule.sh --ref v0.1.3
 ```
 
 可用参数：
 
 ```text
 --repo <url>        Veilgate Git 仓库地址（默认 GitHub）
---ref <ref>         tag、分支或 commit（默认 v0.1.2）
+--ref <ref>         tag、分支或 commit（默认 v0.1.3）
 --path <dir>        submodule 路径（默认 vendor/veilgate）
 --no-install        不执行 pnpm install
 ```
@@ -76,8 +76,8 @@ my-site/
 
 ```bash
 cd /path/to/veilgate
-git tag v0.1.2
-git push origin v0.1.2
+git tag v0.1.3
+git push origin v0.1.3
 ```
 
 然后在消费项目根目录添加 submodule：
@@ -86,10 +86,10 @@ git push origin v0.1.2
 cd /path/to/my-site
 git submodule add https://github.com/teddyxlandlee/veilgate.git vendor/veilgate
 cd vendor/veilgate
-git checkout v0.1.2
+git checkout v0.1.3
 cd ../..
 git add .gitmodules vendor/veilgate
-git commit -m "Pin veilgate v0.1.2"
+git commit -m "Pin veilgate v0.1.3"
 ```
 
 submodule 实际记录的是 **commit hash**，tag 只是选择 commit 的方便方式。需要固定到
@@ -243,7 +243,7 @@ pnpm 支持以下 Git 子目录写法：
 
 ```json
 {
-  "@veilgate/core": "github:teddyxlandlee/veilgate#v0.1.2&path:/packages/core"
+  "@veilgate/core": "github:teddyxlandlee/veilgate#v0.1.3&path:/packages/core"
 }
 ```
 

@@ -1,0 +1,4 @@
+.veilgate-state/
+.dev.vars
+.wrangler/
+oss.env

@@ -1,0 +1,302 @@
+#!/usr/bin/env bash
+#
+# Apply the Veilgate Cloudflare Pages + Aliyun OSS + certificate-login scheme
+# to an existing consumer workspace.
+#
+# This script is a workspace scaffolder: it adds Veilgate as a Git submodule
+# and creates thin Pages glue files that reference the workspace packages.
+# It never copies packages/* sources, never writes secrets into tracked files,
+# and never deploys or creates cloud resources.
+
+set -euo pipefail
+
+VEILGATE_REPO_URL="https://github.com/teddyxlandlee/veilgate.git"
+VEILGATE_REF="v0.1.3"
+SUBMODULE_PATH="vendor/veilgate"
+APP_DIR="veilgate-pages"
+RUN_INSTALL=1
+RUN_INIT=1
+
+usage() {
+  cat <<'EOF'
+Usage: apply-cloudflare-example.sh [options]
+
+Apply the Cloudflare Pages Functions + Aliyun OSS + certificate-login scheme to
+an existing Git + pnpm project. Run from the consumer project root.
+
+Options:
+  --repo <url>       Veilgate Git repository (default: GitHub)
+  --ref <ref>        Tag, branch, or commit to check out (default: v0.1.3);
+                     pin to a specific tag or commit for production
+  --path <dir>       Submodule path (default: vendor/veilgate)
+  --app-dir <dir>    Directory for the Pages glue app (default: veilgate-pages)
+  --no-install       Do not run `pnpm install`
+  --no-init          Do not run `veilgate-ops init`
+  -h, --help         Show this help
+
+Existing files are never overwritten. Private keys land in
+<app-dir>/.veilgate-state/ (gitignored, 0700/0600) and are never committed.
+EOF
+}
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --repo)
+      [ "$#" -ge 2 ] || { echo "missing value for --repo" >&2; exit 2; }
+      VEILGATE_REPO_URL="$2"
+      shift 2
+      ;;
+    --ref)
+      [ "$#" -ge 2 ] || { echo "missing value for --ref" >&2; exit 2; }
+      VEILGATE_REF="$2"
+      shift 2
+      ;;
+    --path)
+      [ "$#" -ge 2 ] || { echo "missing value for --path" >&2; exit 2; }
+      SUBMODULE_PATH="$2"
+      shift 2
+      ;;
+    --app-dir)
+      [ "$#" -ge 2 ] || { echo "missing value for --app-dir" >&2; exit 2; }
+      APP_DIR="$2"
+      shift 2
+      ;;
+    --no-install)
+      RUN_INSTALL=0
+      shift
+      ;;
+    --no-init)
+      RUN_INIT=0
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "unknown option: $1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
+
+SUBMODULE_PATH="${SUBMODULE_PATH%/}"
+APP_DIR="${APP_DIR%/}"
+for dir in "$SUBMODULE_PATH" "$APP_DIR"; do
+  case "$dir" in
+    ""|/*|*..*)
+      echo "directory options must be relative paths inside the project without '..'" >&2
+      exit 2
+      ;;
+  esac
+done
+[ -n "$VEILGATE_REF" ] || { echo "--ref must not be empty" >&2; exit 2; }
+
+command -v git >/dev/null 2>&1 || { echo "git is required" >&2; exit 1; }
+command -v node >/dev/null 2>&1 || { echo "node is required" >&2; exit 1; }
+if [ "$RUN_INSTALL" -eq 1 ]; then
+  command -v pnpm >/dev/null 2>&1 || { echo "pnpm is required unless --no-install is used" >&2; exit 1; }
+fi
+
+git rev-parse --is-inside-work-tree >/dev/null 2>&1 || {
+  echo "run this script inside a Git project" >&2
+  exit 1
+}
+
+PROJECT_ROOT="$(git rev-parse --show-toplevel)"
+cd "$PROJECT_ROOT"
+
+[ -f package.json ] || { echo "package.json not found in $PROJECT_ROOT" >&2; exit 1; }
+if node -e 'const p = require("./package.json"); process.exit(p.name === "veilgate" ? 0 : 1)' 2>/dev/null; then
+  echo "refusing to run inside the veilgate repository itself" >&2
+  exit 1
+fi
+
+echo "==> preparing Veilgate submodule"
+SETUP_ARGS=(--repo "$VEILGATE_REPO_URL" --ref "$VEILGATE_REF" --path "$SUBMODULE_PATH")
+if [ "$RUN_INSTALL" -eq 0 ]; then
+  SETUP_ARGS+=(--no-install)
+fi
+"$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/setup-git-submodule.sh" "${SETUP_ARGS[@]}"
+
+EXAMPLE_SRC="$SUBMODULE_PATH/examples/cloudflare"
+if [ ! -f "$EXAMPLE_SRC/src/gateway.ts" ] || [ ! -f "$SUBMODULE_PATH/packages/ops-cli/package.json" ]; then
+  echo "the checked-out Veilgate ref does not include @veilgate/ops-cli and examples/cloudflare" >&2
+  echo "switch --ref to a tag or commit that contains them" >&2
+  exit 1
+fi
+
+# Create the Pages glue app; never overwrite existing files.
+mkdir -p "$APP_DIR/src" "$APP_DIR/public" functions
+
+copy_if_absent() {
+  src="$1"
+  dst="$2"
+  if [ -e "$dst" ]; then
+    echo "    skip (exists): $dst"
+  else
+    cp "$src" "$dst"
+    echo "    created: $dst"
+  fi
+}
+
+copy_if_absent "$EXAMPLE_SRC/src/gateway.ts" "$APP_DIR/src/gateway.ts"
+copy_if_absent "$EXAMPLE_SRC/src/runtime.ts" "$APP_DIR/src/runtime.ts"
+copy_if_absent "$EXAMPLE_SRC/.env.example" "$APP_DIR/.env.example"
+copy_if_absent "$EXAMPLE_SRC/.gitignore" "$APP_DIR/.gitignore"
+copy_if_absent "$EXAMPLE_SRC/public/index.html" "$APP_DIR/public/index.html"
+if [ ! -e "$APP_DIR/site" ]; then
+  cp -R "$EXAMPLE_SRC/site" "$APP_DIR/site"
+  echo "    created: $APP_DIR/site/"
+else
+  echo "    skip (exists): $APP_DIR/site/"
+fi
+
+APP_NAME="$(node -e '
+const fs = require("node:fs");
+const name = String(JSON.parse(fs.readFileSync("package.json", "utf8")).name || "veilgate-site");
+const slug = name.replace(/^@/, "").replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase();
+console.log((slug || "veilgate-site") + "-pages");
+')"
+
+if [ ! -e "$APP_DIR/package.json" ]; then
+  node -e '
+const fs = require("node:fs");
+const appName = process.argv[1];
+const pkg = {
+  name: appName,
+  version: "0.1.0",
+  private: true,
+  type: "module",
+  scripts: {
+    build: "tsc -p tsconfig.json",
+    ops: "pnpm --filter @veilgate/ops-cli exec veilgate-ops"
+  },
+  dependencies: {
+    "@veilgate/auth": "workspace:*",
+    "@veilgate/core": "workspace:*",
+    "@veilgate/login-cert": "workspace:*",
+    "@veilgate/ops-cli": "workspace:*",
+    "@veilgate/platform-cloudflare": "workspace:*",
+    "@veilgate/resources-flat": "workspace:*",
+    "@veilgate/storage-aliyun-oss": "workspace:*"
+  }
+};
+fs.writeFileSync(process.argv[2], JSON.stringify(pkg, null, 2) + "\n");
+' "$APP_NAME" "$APP_DIR/package.json"
+  echo "    created: $APP_DIR/package.json"
+else
+  echo "    skip (exists): $APP_DIR/package.json"
+fi
+
+BASE_REL="$(node -e 'console.log(require("node:path").relative(process.argv[1], process.argv[2]))' "$APP_DIR" "$SUBMODULE_PATH")"
+if [ ! -e "$APP_DIR/tsconfig.json" ]; then
+  cat > "$APP_DIR/tsconfig.json" <<JSON
+{
+  "extends": "$BASE_REL/tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "tsBuildInfoFile": "tsconfig.tsbuildinfo",
+    "types": ["node"]
+  },
+  "include": ["src"]
+}
+JSON
+  echo "    created: $APP_DIR/tsconfig.json"
+else
+  echo "    skip (exists): $APP_DIR/tsconfig.json"
+fi
+
+FN_FILE="functions/[[path]].ts"
+if [ ! -e "$FN_FILE" ]; then
+  cat > "$FN_FILE" <<EOF
+/**
+ * Cloudflare Pages Functions catch-all entry (generated by apply-cloudflare-example.sh).
+ */
+
+import { createExampleGateway } from '../$APP_DIR/dist/gateway.js';
+
+export const onRequest = createExampleGateway();
+EOF
+  echo "    created: $FN_FILE"
+else
+  echo "    skip (exists): $FN_FILE"
+fi
+
+# Ignore operator state and Cloudflare local files at the consumer root.
+GITIGNORE=".gitignore"
+touch "$GITIGNORE"
+for pattern in ".veilgate-state/" ".dev.vars" ".wrangler/" "oss.env"; do
+  if ! grep -Fqx -- "$pattern" "$GITIGNORE"; then
+    printf '%s\n' "$pattern" >> "$GITIGNORE"
+    echo "    appended to $GITIGNORE: $pattern"
+  fi
+done
+
+WORKSPACE_FILE="pnpm-workspace.yaml"
+WORKSPACE_PATTERN="$APP_DIR"
+if [ ! -f "$WORKSPACE_FILE" ]; then
+  cat > "$WORKSPACE_FILE" <<YAML
+packages:
+  - "$WORKSPACE_PATTERN"
+YAML
+elif ! grep -Fq -- "\"$WORKSPACE_PATTERN\"" "$WORKSPACE_FILE"; then
+  tmp_file="$(mktemp)"
+  if ! awk -v line="  - \"$WORKSPACE_PATTERN\"" '
+    BEGIN { inserted = 0 }
+    /^packages:[[:space:]]*$/ && !inserted {
+      print
+      print line
+      inserted = 1
+      next
+    }
+    { print }
+    END { if (!inserted) exit 2 }
+  ' "$WORKSPACE_FILE" > "$tmp_file"; then
+    rm -f "$tmp_file"
+    echo "could not find a simple 'packages:' block in $WORKSPACE_FILE" >&2
+    echo "add this entry manually:" >&2
+    echo "  - \"$WORKSPACE_PATTERN\"" >&2
+    exit 1
+  fi
+  cat "$tmp_file" > "$WORKSPACE_FILE"
+  rm -f "$tmp_file"
+fi
+
+git add -- .gitignore "$WORKSPACE_FILE" "$FN_FILE" "$APP_DIR"
+
+if [ "$RUN_INSTALL" -eq 1 ]; then
+  echo "==> running pnpm install"
+  pnpm install
+  if [ "$RUN_INIT" -eq 1 ] && [ ! -f "$APP_DIR/.veilgate-state/ca-private.pem" ]; then
+    echo "==> initialising local CA/session keys in $APP_DIR/.veilgate-state"
+    (cd "$APP_DIR" && pnpm --filter @veilgate/ops-cli exec veilgate-ops init)
+  fi
+fi
+
+cat <<EOF
+
+Cloudflare Pages scheme applied.
+
+  submodule:   $SUBMODULE_PATH ($VEILGATE_REF)
+  Pages glue:  $APP_DIR/ and $FN_FILE
+  app package: $APP_NAME
+  state dir:   $APP_DIR/.veilgate-state/ (gitignored)
+
+Next (config only, no code changes):
+  1. Build:      pnpm --filter $APP_NAME build
+  2. Certs:      pnpm --filter $APP_NAME ops -- cert issue --sub <name>
+  3. OSS config: cp $APP_DIR/.env.example $APP_DIR/oss.env and fill OSS_* values
+  4. Env files:  (cd $APP_DIR && pnpm --filter $APP_NAME ops -- env export \\
+                    --public-host <main-host> --auth-host <auth-host> --oss-env ./oss.env)
+  5. Upload:     (cd $APP_DIR && pnpm --filter $APP_NAME ops -- upload \\
+                    --dir ./site --prefix site/ --oss-env ./oss.env)
+  6. Deploy:     two Cloudflare Pages projects from this repo root
+                 (root directory: ., build output: $APP_DIR/public, functions: functions),
+                 importing auth.env into the AUTH_HOST project and main.env into
+                 the PUBLIC_HOST project; bind two custom domains (*.pages.dev is blocked).
+
+Full guide: $SUBMODULE_PATH/examples/cloudflare/README.md
+EOF
